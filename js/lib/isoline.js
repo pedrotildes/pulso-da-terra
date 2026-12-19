@@ -269,7 +269,7 @@ const LAYER_ALT = {
   fundo: 'a profundidade do fundo do mar (azul mais escuro, mais fundo), com o relevo submarino sombreado',
 };
 
-const fmtData = (t) => new Date(t).toLocaleString('pt-PT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }).replace(/(\d{2}):(\d{2})$/, '$1h$2').replace(/h00$/, 'h') + ' UTC';
+const fmtData = (t) => new Date(t).toLocaleString('pt-PT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }).replace(/(\d{2}):(\d{2})$/, '$1h$2').replace(/h00$/, 'h').replace(/às 0(\d)h/, 'às $1h') + ' UTC';
 const fmtDia = (t) => new Date(t).toLocaleDateString('pt-PT', { day: 'numeric', month: 'long', year: 'numeric' });
 
 /** Frases do texto de rascunho para um mapa só com camadas. */

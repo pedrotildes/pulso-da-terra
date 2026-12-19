@@ -11,3 +11,5 @@ data/meteo/*.grb2
 _site/
 # propostas para a isoline.earth (tools/isoline.py)
 propostas/
+data/meteo/previsao/
+data/meteo/previsao.tmp/

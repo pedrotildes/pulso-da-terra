@@ -18,7 +18,7 @@ import { loadIpmaWarnings } from './data/ipma.js';
 import { fetchJSON } from './data/fetch.js';
 import { loadStatic, volcanoesGeoJSON } from './data/static.js';
 import { explain } from './explain/index.js';
-import { inWindow, timeAgo, fmtDate, DAY } from './lib/time.js';
+import { inWindow, timeAgo, fmtDate, fmtDateTime, DAY } from './lib/time.js';
 import { haversineKm } from './lib/geo.js';
 import { createMap, startSpin } from './ui/map.js';
 import {
@@ -116,6 +116,7 @@ const loaders = {
     const g = await loadWaveGrid();
     if (g) {
       state.waves = g;
+      state.wavesNow = g; // a hora atual (a previsão animada troca state.waves e volta a esta)
       setWaveFieldGrid(g);
       refreshWaveField(map);
       waveKey = '';
@@ -204,14 +205,7 @@ const ctxLoaders = {
   },
   async pressao() {
     const { grid, samples } = await ensureMeteo();
-    const built = samples ? buildPressure(samples) : buildPressureFromGrid(grid);
-    const centers = built.centers.map((c) => ({
-      id: `pc-${c.lat}_${c.lon}`, cat: 'pressao', lat: c.lat, lon: c.lon, mag: c.value, time: Date.now(),
-      title: c.kind === 'alta' ? `Anticiclone · ${Math.round(c.value)} hPa` : `Depressão · ${Math.round(c.value)} hPa`,
-      source: grid.meta.coarse ? 'Open-Meteo (modelos meteorológicos)' : `NOAA GFS · ${grid.meta.valid?.slice(11, 16)} UTC`, extra: { kind: c.kind },
-    }));
-    centers.forEach((e) => state.byId.set(e.id, e));
-    setPressureData(map, built, centers);
+    drawPressure(grid, samples);
   },
   async fundo() {}, // só mosaicos (EMODnet): nada para carregar
   async sst() {
@@ -221,9 +215,100 @@ const ctxLoaders = {
     setIsotherm(map, buildIsotherm(pts, 26.5));
   },
 };
+
+/** Isóbaras e centros de pressão de uma grelha (a hora atual ou uma hora da previsão). */
+function drawPressure(grid, samples = null) {
+    const built = samples ? buildPressure(samples) : buildPressureFromGrid(grid);
+    const centers = built.centers.map((c) => ({
+      id: `pc-${c.lat}_${c.lon}`, cat: 'pressao', lat: c.lat, lon: c.lon, mag: c.value, time: Date.now(),
+      title: c.kind === 'alta' ? `Anticiclone · ${Math.round(c.value)} hPa` : `Depressão · ${Math.round(c.value)} hPa`,
+      source: grid.meta.coarse ? 'Open-Meteo (modelos meteorológicos)' : `NOAA GFS · ${grid.meta.valid?.slice(11, 16)} UTC`, extra: { kind: c.kind },
+    }));
+    centers.forEach((e) => state.byId.set(e.id, e));
+    setPressureData(map, built, centers);
+}
+
+// ───────────── Previsão animada (NOAA GFS e GFS-Wave, de 6 em 6 h até +72 h) ─────────────
+const FORECAST_URL = './data/meteo/previsao/';
+const fc = { index: null, cache: { gfs: new Map(), ondas: new Map() }, req: 0, shown: 0, avisado: false };
+
+async function loadForecastIndex() {
+  try {
+    const idx = await fetchJSON(`${FORECAST_URL}index.json?t=${Math.floor(Date.now() / 600e3)}`, { source: 'NOAA GFS', timeoutMs: 15000 });
+    const frames = (idx.frames ?? []).map((f) => ({ ...f, valid: Date.parse(f.valid) })).filter((f) => Number.isFinite(f.valid));
+    if (frames.length < 2 || Date.now() - frames[0].valid > 30 * 3600e3) return;
+    fc.index = { ...idx, frames };
+    timeline.setForecastFrames(frames.map(({ valid, fh }) => ({ valid, fh })));
+    render();
+  } catch { /* sem previsão: fica só a hora atual */ }
+}
+
+const forecastMeteo = () => (state.ctx.pressao || state.ctx.vento) && !state.meteo?.meta?.coarse;
+const forecastWaves = () => state.on.has('ondulacao') && !!state.wavesNow;
+
+function frameData(kind, i) {
+  const file = fc.index?.frames[i]?.[kind];
+  if (!file) return Promise.resolve(null);
+  if (!fc.cache[kind].has(i)) fc.cache[kind].set(i, (kind === 'gfs' ? loadGFS : loadWaveGrid)(`${FORECAST_URL}${file}`));
+  return fc.cache[kind].get(i);
+}
+
+function applyMeteoGrid(grid) {
+  state.meteo = grid;
+  setFieldGrid(grid);
+  refreshWindField(map);
+  particles?.setGrid(grid);
+  windKey = '';
+  updateWindArrows();
+  if (state.ctx.pressao) drawPressure(grid);
+}
+
+function applyWaveGrid(g) {
+  state.waves = g;
+  setWaveFieldGrid(g);
+  refreshWaveField(map);
+  waveKey = '';
+  updateWaveLines();
+}
+
+/** Mostra a hora i da previsão (0 ou null: a hora atual). Pedidos antigos que cheguem tarde são ignorados. */
+async function showForecastFrame(i) {
+  if (!fc.index) return;
+  const req = ++fc.req;
+  const target = i ?? 0;
+  const wantMeteo = forecastMeteo(), wantWaves = forecastWaves();
+  const [grid, waves] = await Promise.all([
+    wantMeteo ? (target === 0 ? ensureMeteo().then((m) => m.grid) : frameData('gfs', target)) : null,
+    wantWaves ? (target === 0 ? state.wavesNow : frameData('ondas', target)) : null,
+  ]);
+  if (req !== fc.req) return;
+  if (grid && grid !== state.meteo) applyMeteoGrid(grid);
+  if (waves && waves !== state.waves) applyWaveGrid(waves);
+  fc.shown = target;
+  drawLegend();
+  // a hora seguinte começa já a descarregar, para a animação não parar
+  const next = target + 1;
+  if (next < fc.index.frames.length) {
+    if (wantMeteo) frameData('gfs', next);
+    if (wantWaves) frameData('ondas', next);
+  }
+}
+
+/** Ao ligar a pressão, o vento ou as ondas, a linha do tempo passa à previsão (se estiver «ao vivo»). */
+function afterForecastLayer() {
+  if (timeline.mode === 'forecast') return showForecastFrame(timeline.frame);
+  if (!fc.index || !(forecastMeteo() || forecastWaves()) || !timeline.isLive || timeline.playing) return;
+  timeline.setForecast();
+  if (!fc.avisado) {
+    fc.avisado = true;
+    toast('⏩ Previsão da NOAA: carrega no ▶ para ver as próximas 72 horas. Para voltar aos sismos e aos outros fenómenos, escolhe 24 h, 7 dias ou 30 dias.', 9000);
+  }
+}
 function toggleContext(name) {
   touched = true;
-  return setContext(name, !state.ctx[name]);
+  const p = setContext(name, !state.ctx[name]);
+  if (state.ctx[name] && ['pressao', 'vento'].includes(name)) p.then(() => afterForecastLayer());
+  return p;
 }
 function setContext(name, on, mode) {
   state.ctx[name] = on;
@@ -234,6 +319,7 @@ function setContext(name, on, mode) {
     btn.classList.add('loading');
     ctxLoaded.set(name, ctxLoaders[name]()
       .then(() => render())
+      .then(() => { if (timeline.mode === 'forecast' && timeline.frame > 0) return showForecastFrame(timeline.frame); })
       .catch((err) => {
         console.warn(err);
         ctxLoaded.delete(name);
@@ -405,6 +491,7 @@ async function exportStoryIsoline() {
   if (exporting || !player.active) return;
   exporting = true;
   const story = player.story, back = player.i;
+  if (timeline.mode === 'forecast') timeline.setRange(timeline.lastRange); // as histórias são «agora»
   const passos = story.steps.map((st, i) => ({ st, i })).filter(({ st }) => st.isoline !== false);
   const lote = `${story.id}.${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}`;
   stopSpin?.();
@@ -516,6 +603,7 @@ function render() {
   storms.update(visibleEvents('tempestade'), state.cursor, state.on.has('tempestade'));
   pulses.update(visibleEvents('sismo'), state.cursor, state.on.has('sismo'));
   setFireDays(map, state.cursor);
+  timeline.setForecastAvailable(!!fc.index && (forecastMeteo() || forecastWaves()));
   setPlatesVisible(map, state.plates);
   $('toggle-plates').classList.toggle('on', state.plates);
   $('toggle-plates').setAttribute('aria-pressed', state.plates);
@@ -728,7 +816,12 @@ async function boot() {
     on: state.on,
     onToggle: (cat) => {
       touched = true;
-      if (state.on.has(cat)) state.on.delete(cat); else { state.on.add(cat); ensureLoaded(cat); }
+      if (state.on.has(cat)) state.on.delete(cat);
+      else {
+        state.on.add(cat);
+        const p = ensureLoaded(cat);
+        if (cat === 'ondulacao') p.then(() => afterForecastLayer());
+      }
       render();
     },
   });
@@ -736,7 +829,7 @@ async function boot() {
     state.start = start;
     state.cursor = cursor;
     render();
-  });
+  }, { onForecast: (i) => showForecastFrame(i) });
   const clock = () => { $('live-clock').textContent = new Date().toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' }); };
   clock(); setInterval(clock, 30e3);
 
@@ -890,19 +983,21 @@ async function boot() {
     getDefaults: () => {
       if (player.active) return { title: player.story.steps[player.i].title, sub: `${player.story.icon} ${player.story.title}` };
       const ev = state.selected;
-      const span = timeline.range === '24h' ? 'últimas 24 horas' : timeline.range === '7d' ? 'últimos 7 dias' : 'últimos 30 dias';
+      const prev = timeline.mode === 'forecast' && timeline.frame > 0 ? `previsão para ${fmtDateTime(timeline.frames[timeline.frame].valid)}` : null;
+      const span = timeline.mode === 'forecast' ? (prev ?? 'agora') : timeline.range === '24h' ? 'últimas 24 horas' : timeline.range === '7d' ? 'últimos 7 dias' : 'últimos 30 dias';
       if (ev && ev.cat) return { title: ev.title, sub: `${CATS[ev.cat].nome} · ${Number.isFinite(ev.time) ? fmtDate(ev.time) : ''}` };
       const ctxOn = Object.keys(state.ctx).filter((k) => state.ctx[k]);
       if (ctxOn.length && state.on.size <= 1) {
         const T = {
-          vento: ['O vento agora', 'Vento a 10 m · modelo GFS da NOAA'],
+          vento: [prev ? 'O vento previsto' : 'O vento agora', 'Vento a 10 m · modelo GFS da NOAA'],
           chuva: state.ctxMode.chuva === 'radar' ? ['Chuva agora', 'Radar de precipitação · RainViewer'] : ['A chuva vista do espaço', 'Satélites GPM · NASA'],
           pressao: ['Anticiclones e depressões', 'Pressão ao nível do mar · modelo GFS da NOAA'],
           sst: state.ctxMode.sst === 'anom' ? ['O mar mais quente (e mais frio) do que o normal', 'Anomalia da temperatura do mar · NASA'] : ['A temperatura do mar', 'Satélites · NASA GHRSST'],
           fundo: ['O fundo do mar', 'Profundidade e relevo submarino · EMODnet Bathymetry'],
         };
         const [title, sub] = T[ctxOn[0]];
-        return { title, sub: `${sub} · ${new Date().toLocaleDateString('pt-PT', { day: 'numeric', month: 'long' })}` };
+        const quando = ['vento', 'pressao'].includes(ctxOn[0]) && prev ? prev : new Date().toLocaleDateString('pt-PT', { day: 'numeric', month: 'long' });
+        return { title, sub: `${sub} · ${quando}` };
       }
       const names = [...state.on].map((c) => CATS[c].nome.toLowerCase());
       return { title: state.on.size === 1 ? `${CATS[[...state.on][0]].nome} no mundo` : 'O planeta em movimento', sub: `${names.join(', ')} · ${span}` };
@@ -952,6 +1047,7 @@ async function boot() {
   bootLoads.eonet = loaders.eonet();
   bootLoads.gdacs = loaders.gdacs();
   bootLoads.sismo.then(() => loader(null, true));
+  loadForecastIndex();
   applyInitialHash();
   setInterval(() => loaders.sismo(), 5 * 60e3);
 }

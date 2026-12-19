@@ -27,6 +27,8 @@ python3 -m venv .venv && .venv/bin/pip install pygrib numpy
 
 O programa descarrega do modelo GFS o vento a 10 m, a pressão e a chuva prevista (grelha de 1°, `data/meteo/gfs.json`)
 e do modelo de ondas GFS-Wave a altura, o período e a direção das ondas (grelha de 0,5°, `data/meteo/waves.json`). Sem este ficheiro a app usa uma grelha grosseira da Open-Meteo. Requer ligação à Internet (os dados vêm em direto das fontes).
+Para a previsão animada guarda também as horas seguintes da mesma corrida, de 6 em 6 horas até +72 h, em
+`data/meteo/previsao/` (cerca de 200 KB comprimidos por hora; a app só as descarrega no modo «Previsão»).
 
 Para pôr online basta copiar a pasta para qualquer alojamento de sites estáticos (GitHub Pages, Netlify,
 Cloudflare Pages…). Não há chaves de API nem servidor próprio.
@@ -38,7 +40,7 @@ Cloudflare Pages…). Não há chaves de API nem servidor próprio.
 | **Porquê aqui?** — ao clicar num evento, explica a geografia (fronteira de placas, tipo de falha, profundidade, ponto quente, Coriolis, estação seca, anticiclones…) e liga as placas tectónicas sozinho nos sismos e vulcões | `js/explain/` |
 | **Glossário ilustrado** — 56 termos sublinhados nos textos abrem cartões (vários com esquemas em SVG); lista completa no botão 📖 | `js/glossary.js` |
 | **Comparador de impacto** — energia do sismo em TNT, bombas de Hiroshima, horas de eletricidade de Portugal, comparação com 1755, Tohoku 2011 e Terceira 1980; anéis no mapa até onde foi sentido | `js/lib/impact.js`, `js/ui/panel.js` |
-| **Linha do tempo** — 24 h / 7 dias / 30 dias, com ▶ para animar réplicas e trajetórias de ciclones; os focos de incêndio por satélite mudam de dia | `js/ui/timeline.js` |
+| **Linha do tempo** — 24 h / 7 dias / 30 dias, com ▶ para animar réplicas e trajetórias de ciclones; os focos de incêndio por satélite mudam de dia. Com a pressão, o vento ou a ondulação ligados aparece **Previsão**: o ▶ anima a previsão da NOAA de 6 em 6 horas até +72 h (pressão, vento e ondas mudam juntos; a legenda e as imagens exportadas mostram a hora prevista) | `js/ui/timeline.js` |
 | **Perto de mim** — usa a localização (ou um local de Portugal continental, Madeira ou Açores): sismos num raio de 300 km, avisos do IPMA, tempo, mar e qualidade do ar agora | `js/ui/nearme.js` |
 | **Captura** — esconde a interface e exporta PNG (1:1, 4:5, 9:16, 16:9) com título, legenda, créditos e assinatura opcional — para redes sociais. Com «Para a isoline.earth», exporta só o mapa, a legenda das cores e os créditos dos dados (ver abaixo) | `js/ui/capture.js`, `js/lib/isoline.js` |
 | **Histórico sísmico** — ao clicar num sismo: os maiores desde 1900 num raio de 300 km (marcados no mapa), «o mais forte desde…» e quantos sismos M ≥ 5 há por ano | `js/data/usgs.js`, `js/ui/panel.js` |

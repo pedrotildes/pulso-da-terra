@@ -149,6 +149,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .tl-label { min-width: 132px; text-align: right; font-size: 12px; display: flex; flex-direction: column; gap: 2px; font-variant-numeric: tabular-nums; }
 .tl-label .live { color: #4ade80; font-weight: 600; font-size: 11px; letter-spacing: .06em; }
 .tl-label .live.past { color: var(--muted); }
+.tl-label .live.future { color: #8be9fd; }
+.tl-ranges button[data-range="prev"] { color: #8be9fd; }
+.tl-ranges button[data-range="prev"].on { background: #8be9fd; color: #0b1220; }
+#timeline.forecast #tl-slider { accent-color: #8be9fd; }
 
 /* Legenda */
 #legend { position: fixed; right: 60px; bottom: 86px; z-index: 4; align-items: flex-end; display: flex; flex-direction: column; gap: 8px; max-width: 250px; pointer-events: none; }
@@ -245,6 +249,9 @@ body.capture .maplibregl-ctrl-bottom-right, body.capture .maplibregl-ctrl-top-ri
   #timeline { gap: 8px; padding: 8px 10px; }
   .tl-label { min-width: 0; }
   .tl-label #tl-date { display: none; }
+  /* com o botão «Previsão» os quatro botões e o rótulo cabem numa só linha */
+  .tl-ranges button { padding: 6px 6px; }
+  #timeline { gap: 6px; }
 }
 
 .linkish { background: none; border: 0; padding: 0; color: #d4deec; text-align: left; font-size: 13px; }

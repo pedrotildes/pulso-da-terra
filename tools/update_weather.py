@@ -3,7 +3,10 @@
 e a precipitação, e grava-os de forma compacta em data/meteo/gfs.json. Do modelo de ondas GFS-Wave
 (WaveWatch III, 0,25°) guarda a altura, a direção e o período das ondas em data/meteo/waves.json (grelha de 0,5°).
 
-Uso:  .venv/bin/python tools/update_weather.py      (precisa de pygrib e numpy)
+Para a previsão animada (modo «Previsão» da linha do tempo) grava também as horas seguintes, de 6 em 6 horas
+até +72 h, em data/meteo/previsao/ (gfs-FFF.json e ondas-FFF.json, com um index.json que as lista).
+
+Uso:  .venv/bin/python tools/update_weather.py      (precisa de pygrib e numpy; --sem-previsao só faz a hora atual)
 
 Os dados da NOAA são de domínio público. O GFS corre 4 vezes por dia (00, 06, 12 e 18 UTC) e fica
 disponível cerca de 4 a 5 horas depois; este programa escolhe a corrida mais recente e o prazo de
@@ -13,6 +16,7 @@ import base64
 import datetime as dt
 import json
 import os
+import shutil
 import sys
 import time
 import urllib.error
@@ -22,11 +26,19 @@ import numpy as np
 import pygrib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(ROOT, "data", "meteo", "gfs.json")
+METEO = os.path.join(ROOT, "data", "meteo")
+OUT = os.path.join(METEO, "gfs.json")
+WAVE_OUT = os.path.join(METEO, "waves.json")
+FORECAST_DIR = os.path.join(METEO, "previsao")
+FORECAST_STEP_H = 6
+FORECAST_HOURS = 72
+
 FILTER = ("https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_1p00.pl?file=gfs.t{cc:02d}z.pgrb2.1p00.f{fh:03d}"
           "&var_UGRD=on&var_VGRD=on&var_PRMSL=on&var_PRATE=on"
           "&lev_10_m_above_ground=on&lev_mean_sea_level=on&lev_surface=on"
           "&dir=%2Fgfs.{day}%2F{cc:02d}%2Fatmos")
+WAVE_FILTER = ("https://nomads.ncep.noaa.gov/cgi-bin/filter_gfswave.pl?file=gfswave.t{cc:02d}z.global.0p25.f{fh:03d}.grib2"
+               "&var_HTSGW=on&var_DIRPW=on&var_PERPW=on&lev_surface=on&dir=%2Fgfs.{day}%2F{cc:02d}%2Fwave%2Fgridded")
 
 
 def fetch(url, tries=3):
@@ -64,87 +76,49 @@ def latest_grib(now):
     raise SystemExit("Nenhuma corrida GFS recente disponível.")
 
 
-WAVE_OUT = os.path.join(ROOT, "data", "meteo", "waves.json")
-WAVE_FILTER = ("https://nomads.ncep.noaa.gov/cgi-bin/filter_gfswave.pl?file=gfswave.t{cc:02d}z.global.0p25.f{fh:03d}.grib2"
-               "&var_HTSGW=on&var_DIRPW=on&var_PERPW=on&lev_surface=on&dir=%2Fgfs.{day}%2F{cc:02d}%2Fwave%2Fgridded")
-
-
-def update_waves(run, fh):
-    """Ondas: altura significativa (m), direção de onde vêm (°) e período (s), reamostradas a 0,5°."""
-    raw = fetch(WAVE_FILTER.format(cc=run.hour, fh=fh, day=run.strftime("%Y%m%d")))
-    if raw[:4] != b"GRIB":
-        print("  ondas: ficheiro GFS-Wave indisponível para esta corrida", file=sys.stderr)
-        return
-    tmp = WAVE_OUT + ".grb2"
-    with open(tmp, "wb") as f:
-        f.write(raw)
-    fields = {}
-    with pygrib.open(tmp) as grbs:
-        for g in grbs:
-            name = {"swh": "h", "htsgw": "h", "dirpw": "d", "perpw": "t"}.get(g.shortName.lower())
-            if name and name not in fields:
-                vals = np.ma.filled(np.ma.asarray(g.values, dtype=np.float64), np.nan)
-                lats = g.latlons()[0][:, 0]
-                if lats[0] < lats[-1]:
-                    vals = vals[::-1]
-                vals = vals[::2, ::2]  # 0,25° → 0,5°
-                fields[name] = np.roll(vals, vals.shape[1] // 2, axis=1)  # longitudes −180 … 179,5
-    os.remove(tmp)
-    if set(fields) != {"h", "d", "t"}:
-        print(f"  ondas: faltam campos {set('hdt') - set(fields)}", file=sys.stderr)
-        return
-    sea = np.isfinite(fields["h"])
-    h = np.where(sea, np.clip(np.round(fields["h"] * 10), 0, 254), 255).astype(np.uint8)  # 255 = terra
-    d = np.where(sea, np.round(np.nan_to_num(fields["d"]) / 360 * 256) % 256, 0).astype(np.uint8)
-    t = np.where(sea, np.clip(np.round(np.nan_to_num(fields["t"]) * 4), 0, 254), 0).astype(np.uint8)
-    ny, nx = h.shape
-    out = {
-        "source": "NOAA GFS-Wave / WaveWatch III, 0,5° (domínio público)",
-        "run": run.strftime("%Y-%m-%dT%H:00Z"),
-        "valid": (run + dt.timedelta(hours=fh)).strftime("%Y-%m-%dT%H:00Z"),
-        "nx": nx, "ny": ny, "lon0": -180, "lat0": 90, "d": 0.5,
-        # h: metros × 10 (255 = terra) · dir: graus × 256/360 (de onde vêm) · t: segundos × 4
-        "h": b64(h), "dir": b64(d), "t": b64(t),
-    }
-    tmp_json = WAVE_OUT + ".tmp"
-    with open(tmp_json, "w") as f:
-        json.dump(out, f, separators=(",", ":"))
-    os.replace(tmp_json, WAVE_OUT)
-    print(f"Ondas {out['run']} +{fh} h → {WAVE_OUT} ({os.path.getsize(WAVE_OUT) // 1024} KB) · "
-          f"altura máx. {np.nanmax(fields['h']):.1f} m")
-
-
 def b64(arr):
     return base64.b64encode(arr.tobytes()).decode("ascii")
 
 
-def main():
-    now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
-    run, fh, raw = latest_grib(now)
-    tmp = OUT + ".grb2"
-    os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    with open(tmp, "wb") as f:
+def valid_iso(run, fh):
+    return (run + dt.timedelta(hours=fh)).strftime("%Y-%m-%dT%H:00Z")
+
+
+def read_grib(raw, tmp_path, names):
+    """Os campos pedidos de um GRIB, de norte para sul. `names` mapeia shortName → nome curto."""
+    with open(tmp_path, "wb") as f:
         f.write(raw)
     fields = {}
-    with pygrib.open(tmp) as grbs:
-        for g in grbs:
-            name = {"UGRD": "u", "VGRD": "v", "PRMSL": "p", "PRATE": "r"}.get(g.shortName.upper()) or \
-                   {"10u": "u", "10v": "v", "prmsl": "p", "prate": "r"}.get(g.shortName)
-            if name and name not in fields:
-                vals = np.asarray(g.values, dtype=np.float64)
-                lats = g.latlons()[0][:, 0]
-                if lats[0] < lats[-1]:  # garantir norte → sul
-                    vals = vals[::-1]
-                fields[name] = np.roll(vals, 180, axis=1)  # longitudes −180 … 179
-    os.remove(tmp)
+    try:
+        with pygrib.open(tmp_path) as grbs:
+            for g in grbs:
+                name = names.get(g.shortName) or names.get(g.shortName.upper()) or names.get(g.shortName.lower())
+                if name and name not in fields:
+                    vals = np.ma.filled(np.ma.asarray(g.values, dtype=np.float64), np.nan)
+                    lats = g.latlons()[0][:, 0]
+                    if lats[0] < lats[-1]:  # garantir norte → sul
+                        vals = vals[::-1]
+                    fields[name] = vals
+    finally:
+        os.remove(tmp_path)
+    return fields
+
+
+GFS_NAMES = {"UGRD": "u", "VGRD": "v", "PRMSL": "p", "PRATE": "r", "10u": "u", "10v": "v", "prmsl": "p", "prate": "r"}
+
+
+def encode_gfs(raw, run, fh):
+    """Vento, pressão e chuva de um GRIB do GFS 1° → o JSON compacto que a app lê."""
+    fields = read_grib(raw, OUT + f".{fh:03d}.grb2", GFS_NAMES)
+    fields = {k: np.roll(v, 180, axis=1) for k, v in fields.items()}  # longitudes −180 … 179
     missing = {"u", "v", "p"} - set(fields)
     if missing:
-        raise SystemExit(f"Faltam campos no ficheiro GFS: {missing}")
+        raise ValueError(f"faltam campos no ficheiro GFS: {missing}")
     ny, nx = fields["u"].shape
     out = {
         "source": "NOAA GFS 1° (domínio público)",
         "run": run.strftime("%Y-%m-%dT%H:00Z"),
-        "valid": (run + dt.timedelta(hours=fh)).strftime("%Y-%m-%dT%H:00Z"),
+        "valid": valid_iso(run, fh),
         "fh": fh,
         "nx": nx, "ny": ny, "lon0": -180, "lat0": 90, "d": 1,
         # u, v: m/s × 2 em int8 · p: hPa × 10 − 10000 em int16 · r: mm/h em escala log (uint8)
@@ -155,18 +129,112 @@ def main():
     if "r" in fields:
         mmh = np.clip(fields["r"], 0, None) * 3600
         out["r"] = b64(np.clip(np.round(np.log2(1 + mmh * 10) * 25), 0, 255).astype(np.uint8))
-    tmp_json = OUT + ".tmp"
-    with open(tmp_json, "w") as f:
-        json.dump(out, f, separators=(",", ":"))
-    os.replace(tmp_json, OUT)
+    return out, fields
+
+
+WAVE_NAMES = {"swh": "h", "htsgw": "h", "dirpw": "d", "perpw": "t"}
+
+
+def encode_waves(raw, run, fh):
+    """Ondas: altura significativa (m), direção de onde vêm (°) e período (s), reamostradas a 0,5°."""
+    fields = read_grib(raw, WAVE_OUT + f".{fh:03d}.grb2", WAVE_NAMES)
+    half = {}
+    for k, v in fields.items():
+        v = v[::2, ::2]  # 0,25° → 0,5°
+        half[k] = np.roll(v, v.shape[1] // 2, axis=1)  # longitudes −180 … 179,5
+    fields = half
+    if set(fields) != {"h", "d", "t"}:
+        raise ValueError(f"faltam campos de ondas {set('hdt') - set(fields)}")
+    sea = np.isfinite(fields["h"])
+    h = np.where(sea, np.clip(np.round(fields["h"] * 10), 0, 254), 255).astype(np.uint8)  # 255 = terra
+    d = np.where(sea, np.round(np.nan_to_num(fields["d"]) / 360 * 256) % 256, 0).astype(np.uint8)
+    t = np.where(sea, np.clip(np.round(np.nan_to_num(fields["t"]) * 4), 0, 254), 0).astype(np.uint8)
+    ny, nx = h.shape
+    out = {
+        "source": "NOAA GFS-Wave / WaveWatch III, 0,5° (domínio público)",
+        "run": run.strftime("%Y-%m-%dT%H:00Z"),
+        "valid": valid_iso(run, fh),
+        "fh": fh,
+        "nx": nx, "ny": ny, "lon0": -180, "lat0": 90, "d": 0.5,
+        # h: metros × 10 (255 = terra) · dir: graus × 256/360 (de onde vêm) · t: segundos × 4
+        "h": b64(h), "dir": b64(d), "t": b64(t),
+    }
+    return out, fields
+
+
+def write_json(path, data):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f, separators=(",", ":"))
+    os.replace(tmp, path)
+
+
+def wave_raw(run, fh):
+    raw = fetch(WAVE_FILTER.format(cc=run.hour, fh=fh, day=run.strftime("%Y%m%d")))
+    return raw if raw[:4] == b"GRIB" else None
+
+
+def update_forecast(run, fh0):
+    """As horas seguintes da mesma corrida, de 6 em 6 h, para a previsão animada (data/meteo/previsao/)."""
+    tmp_dir = FORECAST_DIR + ".tmp"
+    shutil.rmtree(tmp_dir, ignore_errors=True)
+    os.makedirs(tmp_dir)
+    frames = [{"fh": fh0, "valid": valid_iso(run, fh0), "gfs": "../gfs.json",
+               "ondas": "../waves.json" if os.path.exists(WAVE_OUT) else None}]
+    for fh in range(fh0 + FORECAST_STEP_H, fh0 + FORECAST_HOURS + 1, FORECAST_STEP_H):
+        raw = fetch(FILTER.format(cc=run.hour, fh=fh, day=run.strftime("%Y%m%d")))
+        if raw[:4] != b"GRIB":
+            print(f"  previsão: +{fh} h ainda não disponível; fico por aqui", file=sys.stderr)
+            break
+        frame = {"fh": fh, "valid": valid_iso(run, fh), "gfs": f"gfs-{fh:03d}.json", "ondas": None}
+        gfs, _ = encode_gfs(raw, run, fh)
+        write_json(os.path.join(tmp_dir, frame["gfs"]), gfs)
+        try:
+            wraw = wave_raw(run, fh)
+            if wraw:
+                waves, _ = encode_waves(wraw, run, fh)
+                frame["ondas"] = f"ondas-{fh:03d}.json"
+                write_json(os.path.join(tmp_dir, frame["ondas"]), waves)
+        except Exception as e:  # noqa: BLE001 — as ondas não podem impedir o resto
+            print(f"  previsão: ondas +{fh} h com erro: {str(e)[:100]}", file=sys.stderr)
+        frames.append(frame)
+        time.sleep(0.5)  # a NOAA pede para não fazer pedidos em rajada
+    write_json(os.path.join(tmp_dir, "index.json"), {
+        "source": "NOAA GFS 1° e GFS-Wave 0,5° (domínio público)",
+        "run": run.strftime("%Y-%m-%dT%H:00Z"), "step_h": FORECAST_STEP_H, "frames": frames,
+    })
+    shutil.rmtree(FORECAST_DIR, ignore_errors=True)
+    os.replace(tmp_dir, FORECAST_DIR)
+    total = sum(os.path.getsize(os.path.join(FORECAST_DIR, f)) for f in os.listdir(FORECAST_DIR)) // 1024
+    print(f"Previsão: {len(frames)} horas até +{frames[-1]['fh']} h → {FORECAST_DIR} ({total} KB)")
+
+
+def main(forecast=True):
+    now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+    run, fh, raw = latest_grib(now)
+    os.makedirs(METEO, exist_ok=True)
+    out, fields = encode_gfs(raw, run, fh)
+    write_json(OUT, out)
     p = fields["p"] / 100
     print(f"GFS {out['run']} +{fh} h (válido {out['valid']}) → {OUT} ({os.path.getsize(OUT) // 1024} KB) · "
-          f"pressão {p.min():.0f}–{p.max():.0f} hPa · vento máx. {np.hypot(fields['u'], fields['v']).max() * 3.6:.0f} km/h")
+          f"pressão {np.nanmin(p):.0f}–{np.nanmax(p):.0f} hPa · vento máx. {np.nanmax(np.hypot(fields['u'], fields['v'])) * 3.6:.0f} km/h")
     try:
-        update_waves(run, fh)
+        wraw = wave_raw(run, fh)
+        if wraw:
+            waves, wf = encode_waves(wraw, run, fh)
+            write_json(WAVE_OUT, waves)
+            print(f"Ondas {waves['run']} +{fh} h → {WAVE_OUT} ({os.path.getsize(WAVE_OUT) // 1024} KB) · "
+                  f"altura máx. {np.nanmax(wf['h']):.1f} m")
+        else:
+            print("  ondas: ficheiro GFS-Wave indisponível para esta corrida", file=sys.stderr)
     except Exception as e:  # noqa: BLE001 — as ondas não podem impedir o vento/pressão
         print("  ondas: erro", str(e)[:120], file=sys.stderr)
+    if forecast:
+        try:
+            update_forecast(run, fh)
+        except Exception as e:  # noqa: BLE001 — a previsão animada não pode impedir a hora atual
+            print("  previsão: erro", str(e)[:120], file=sys.stderr)
 
 
 if __name__ == "__main__":
-    main()
+    main(forecast="--sem-previsao" not in sys.argv)
