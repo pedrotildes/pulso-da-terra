@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pulso da Terra — diagnóstico</title>
+  <style>
+    body { margin: 0; padding: 20px; font: 16px/1.5 -apple-system, system-ui, sans-serif; background: #061224; color: #e8f0fb; }
+    h1 { font-size: 22px; margin: 0 0 4px; }
+    p { color: #93a4bd; margin: 0 0 16px; }
+    ul { list-style: none; padding: 0; margin: 0 0 16px; }
+    li { padding: 10px 12px; margin: 6px 0; border-radius: 12px; background: rgba(255,255,255,.06); }
+    li b { display: block; }
+    li span { color: #b8c6da; font-size: 14px; word-break: break-word; }
+    button { font: inherit; padding: 12px 16px; border-radius: 12px; border: 0; background: #ffb547; color: #0b1220; font-weight: 700; margin-right: 8px; }
+    a { color: #8be9fd; }
+  </style>
+</head>
+<body>
+  <h1>🩺 Diagnóstico do Pulso da Terra</h1>
+  <p>Esta página verifica, passo a passo, o que o teu browser consegue fazer. Espera uns segundos e depois carrega em «Copiar resultados».</p>
+  <ul id="r"><li><b>⏳ A testar…</b><span>Se esta mensagem não mudar, o JavaScript está desligado ou bloqueado.</span></li></ul>
+  <button id="copy" type="button">📋 Copiar resultados</button>
+  <a href="./">Abrir a app</a>
+  <script>
+    // Escrito em JavaScript simples (sem módulos) para funcionar mesmo em browsers antigos.
+    var lista = document.getElementById('r');
+    var linhas = [];
+    lista.innerHTML = '';
+    function add(ok, titulo, detalhe) {
+      var li = document.createElement('li');
+      var icon = ok === true ? '✅' : ok === false ? '❌' : 'ℹ️';
+      li.innerHTML = '<b></b><span></span>';
+      li.firstChild.textContent = icon + ' ' + titulo;
+      li.lastChild.textContent = detalhe || '';
+      lista.appendChild(li);
+      linhas.push(icon + ' ' + titulo + (detalhe ? ' — ' + detalhe : ''));
+    }
+    function teste(titulo, url, minBytes) {
+      var t0 = Date.now();
+      var ctrl = window.AbortController ? new AbortController() : null;
+      var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 15000);
+      return fetch(url, ctrl ? { signal: ctrl.signal } : {}).then(function (r) {
+        return r.blob().then(function (b) {
+          clearTimeout(timer);
+          var ok = r.ok && b.size >= (minBytes || 1);
+          add(ok, titulo, 'HTTP ' + r.status + ' · ' + Math.round(b.size / 1024) + ' KB · ' + (Date.now() - t0) + ' ms');
+        });
+      }).catch(function (e) {
+        clearTimeout(timer);
+        add(false, titulo, 'falhou: ' + (e && (e.name + ' ' + e.message)));
+      });
+    }
+
+    var ua = navigator.userAgent;
+    var ios = (ua.match(/OS (\d+)_(\d+)/) || []).slice(1).join('.');
+    add(null, 'Browser', (ios ? 'iOS ' + ios + ' · ' : '') + ua);
+    add(null, 'Ecrã', screen.width + '×' + screen.height + ' · densidade ' + (window.devicePixelRatio || 1) + '× · janela ' + innerWidth + '×' + innerHeight);
+    add(true, 'JavaScript', 'a funcionar');
+    add('noModule' in document.createElement('script'), 'Módulos JavaScript (ES modules)', '');
+    var moderno = true;
+    try { new Function('var a = null; var b = a ?? 1; var c = a?.x; return [1,2].map(x => x);')(); } catch (e) { moderno = false; }
+    add(moderno, 'JavaScript moderno (?? , ?. , =>)', moderno ? '' : 'o browser é demasiado antigo');
+    add(!!Array.prototype.at, 'Array.prototype.at', Array.prototype.at ? 'nativo' : 'em falta (a app tem alternativa)');
+
+    var gl2 = null;
+    try { gl2 = document.createElement('canvas').getContext('webgl2'); } catch (e) { /* nada */ }
+    add(!!gl2, 'WebGL 2 (necessário para o globo 3D)', gl2 ? 'tamanho máx. de textura ' + gl2.getParameter(gl2.MAX_TEXTURE_SIZE) : 'não disponível');
+
+    var ls = true;
+    try { localStorage.setItem('diag', '1'); localStorage.removeItem('diag'); } catch (e) { ls = false; }
+    add(ls, 'Armazenamento local (localStorage)', ls ? '' : 'bloqueado (por exemplo, «Bloquear todos os cookies»)');
+
+    if (!window.fetch) {
+      add(false, 'fetch', 'o browser não suporta fetch — é demasiado antigo');
+    } else {
+      teste('Ficheiros da app (data/plates.json)', 'data/plates.json', 100000)
+        .then(function () { return teste('Biblioteca do mapa (unpkg.com)', 'https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js', 100000); })
+        .then(function () { return teste('Imagem de satélite (NASA GIBS)', 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/default/GoogleMapsCompatible_Level8/1/0/0.jpeg', 1000); })
+        .then(function () { return teste('Nomes dos países (OpenFreeMap)', 'https://tiles.openfreemap.org/planet', 50); })
+        .then(function () { return teste('Sismos (USGS)', 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_hour.geojson', 50); })
+        .then(function () { return teste('Fenómenos (NASA EONET)', 'https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit=1', 50); })
+        .then(function () { return teste('Tempo (Open-Meteo)', 'https://api.open-meteo.com/v1/forecast?latitude=38.7&longitude=-9.1&current=temperature_2m', 50); })
+        .then(function () { add(null, 'Fim dos testes', new Date().toLocaleString('pt-PT')); });
+    }
+
+    document.getElementById('copy').addEventListener('click', function () {
+      var txt = 'Diagnóstico Pulso da Terra\n' + linhas.join('\n');
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(function () { alert('Resultados copiados.'); }, function () { prompt('Copia este texto:', txt); });
+      } else {
+        prompt('Copia este texto:', txt);
+      }
+    });
+  </script>
+</body>
+</html>

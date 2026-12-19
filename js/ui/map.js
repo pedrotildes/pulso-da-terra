@@ -77,8 +77,10 @@ export async function createMap(container) {
     maxZoom: 11,
     maxPitch: 60,
     attributionControl: { compact: true },
-    canvasContextAttributes: { preserveDrawingBuffer: true, antialias: true },
-    preserveDrawingBuffer: true,
+    // Nos iPhones (ecrãs 3×) o desenho a 3× gasta muita memória gráfica e o Safari pode fechar a página:
+    // limitamos a 2×. A imagem do mapa para a Captura é lida no momento do desenho (ver capture.js).
+    pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+    canvasContextAttributes: { antialias: true },
   });
   map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
   map.on('error', (e) => console.warn('Mapa:', e.error?.message || e));

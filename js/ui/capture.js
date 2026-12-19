@@ -50,9 +50,18 @@ export function initCapture({ map, getDefaults, getLegend, getOverlays, onEnter,
 
   $('cap-download').addEventListener('click', async () => {
     await document.fonts?.ready;
-    map.triggerRepaint();
-    await new Promise((r) => map.once('render', r));
-    const blob = await renderPNG();
+    // A imagem do mapa só pode ser lida no próprio momento em que é desenhada: copia-se nesse instante.
+    const snap = await new Promise((resolve) => {
+      map.once('render', () => {
+        const c = map.getCanvas();
+        const copy = document.createElement('canvas');
+        copy.width = c.width; copy.height = c.height;
+        copy.getContext('2d').drawImage(c, 0, 0);
+        resolve(copy);
+      });
+      map.triggerRepaint();
+    });
+    const blob = await renderPNG(snap);
     const a = document.createElement('a');
     const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
     a.download = `pulso-da-terra-${stamp}.png`;
@@ -61,10 +70,9 @@ export function initCapture({ map, getDefaults, getLegend, getOverlays, onEnter,
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   });
 
-  async function renderPNG() {
+  async function renderPNG(src) {
     const [W, H] = dims();
-    const src = map.getCanvas();
-    const cr = src.getBoundingClientRect(), fr = frame.getBoundingClientRect();
+    const cr = map.getCanvas().getBoundingClientRect(), fr = frame.getBoundingClientRect();
     const k = src.width / cr.width;
     const out = document.createElement('canvas');
     out.width = W; out.height = H;

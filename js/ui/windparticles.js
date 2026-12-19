@@ -38,7 +38,7 @@ export class WindParticles {
 
   resize() {
     const c = this.map.getCanvas();
-    this.dpr = window.devicePixelRatio || 1;
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.w = c.clientWidth; this.h = c.clientHeight;
     this.canvas.width = this.w * this.dpr; this.canvas.height = this.h * this.dpr;
     this.canvas.style.width = `${this.w}px`; this.canvas.style.height = `${this.h}px`;

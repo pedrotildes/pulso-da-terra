@@ -47,7 +47,7 @@ jobs:
       - name: Preparar o site
         run: |
           mkdir _site
-          cp -r index.html css js data _site/
+          cp -r index.html diagnostico.html css js data _site/
           touch _site/.nojekyll
 
       - uses: actions/configure-pages@v6
