@@ -2,8 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   plain, slug, regionPT, localFor, fontesFor, fontesLinha, categoriaFor, validadeHoras,
-  pngWithText, pngText, buildFicha, semInstrucoes, areaLabel,
+  pngWithText, pngText, buildFicha, semInstrucoes, areaLabel, descreverDados, plain as plainText,
 } from '../js/lib/isoline.js';
+import { STORIES } from '../js/stories.js';
 import { legendBlocks, figureBlocks, blockHTML } from '../js/ui/legend.js';
 
 // PNG de 1×1 píxel (válida)
@@ -127,4 +128,44 @@ test('legenda: os mesmos blocos no ecrã e nas imagens; nas imagens, sem dicas d
   const f2 = figureBlocks(many);
   assert.equal(f2.length, 3);
   assert.deepEqual(f2.at(-1).chips, ['🔥 Incêndios', '🌋 Vulcões', '🌀 Ciclones tropicais', '🌊 Cheias', '🏜️ Secas']);
+});
+
+test('história exportada de uma vez: capa com as linhas da história e lote', () => {
+  const story = STORIES.find((x) => x.id === 'acores');
+  const f = buildFicha({ ...base, kind: 'historia', story, stepIndex: 0, stepCount: 6, step: story.steps[0],
+    center: { lat: 38.6, lng: -28 }, zoom: 5.2, area: areaLabel({ center: { lat: 38.6, lng: -28 }, zoom: 5.2 }),
+    lote: 'acores.20261219160000', exportCount: 5 });
+  assert.equal(f.capa.titulo, 'Porque tremem os Açores?');
+  assert.equal(f.capa.onde_quando, 'Açores · 19 de dezembro de 2026');
+  assert.deepEqual(f.capa.linhas, ['Três placas, um arquipélago', 'O Rifte da Terceira', 'Até Lisboa, 1755']);
+  assert.equal(f.lote, 'acores.20261219160000');
+  assert.equal(f.exportados, 5);
+  assert.deepEqual(f.hashtags, ['#Açores', '#sismos', '#vulcões', '#placastectónicas', '#geografia']);
+});
+
+test('subtítulo dos diapositivos a partir dos dados no mapa', () => {
+  assert.equal(descreverDados({ on: ['sismo', 'vulcao'], plates: true, ctx: {}, rangeLabel: 'últimos 30 dias' }), 'Sismos de magnitude 2,5 ou mais · últimos 30 dias');
+  assert.equal(descreverDados({ on: [], ctx: { pressao: true, vento: true }, meteoValid: Date.parse('2026-12-19T12:00:00Z') }), 'Pressão e vento · NOAA, 19 dez, 12h UTC');
+  assert.equal(descreverDados({ on: ['incendio'], ctx: {} }), 'Focos de incêndio vistos por satélite');
+});
+
+test('histórias para a isoline: linhas curtas, só com números dos textos, e passos de aula fora', () => {
+  const nums = (t) => (plainText(t).match(/\d+(?:[  ]\d{3})*(?:,\d+)?/g) ?? []).map((n) => n.replace(/[  ]/g, ''));
+  for (const s of STORIES) {
+    assert.ok(s.isoline, `${s.id}: falta isoline`);
+    assert.ok(s.isoline.linhas.length <= 4, `${s.id}: linhas a mais`);
+    const fonte = new Set(nums([s.summary, ...s.steps.map((st) => `${st.title} ${st.text}`)].join(' ')));
+    for (const l of s.isoline.linhas) {
+      assert.ok(l.length <= 28, `${s.id}: «${l}» é comprida`);
+      for (const n of nums(l)) assert.ok(fonte.has(n), `${s.id}: o número ${n} de «${l}» não está nos textos`);
+    }
+    assert.ok(s.steps.filter((st) => st.isoline !== false).length >= 3, `${s.id}: poucos passos para o carrossel`);
+  }
+  const fora = STORIES.flatMap((s) => s.steps.filter((st) => st.isoline === false).map((st) => st.title));
+  assert.deepEqual(fora, ['Agora és tu', 'Experimenta', 'Vê com os teus olhos']);
+  // nenhum título de diapositivo fala de avisos sem dizer que são do IPMA (regra da isoline)
+  for (const s of STORIES) for (const st of s.steps.filter((x) => x.isoline !== false)) {
+    const t = st.isolineTitle ?? st.title;
+    assert.ok(!/\bavisos?\b|\balertas?\b/i.test(t) || t.includes('IPMA'), `${s.id}: «${t}»`);
+  }
 });

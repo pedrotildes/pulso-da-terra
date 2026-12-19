@@ -32,7 +32,7 @@ import { initGlossary, glossaryDrawerHTML, wireGlossarySearch, hideTerm } from '
 import { locate, inPortugal, PRESETS, presetChooserHTML } from './ui/nearme.js';
 import { initCapture } from './ui/capture.js';
 import { renderLegend, legendBlocks, figureBlocks } from './ui/legend.js';
-import { buildFicha, areaLabel, fontesFor, fontesLinha, PUBLIC_URL } from './lib/isoline.js';
+import { buildFicha, areaLabel, fontesFor, fontesLinha, descreverDados, PUBLIC_URL } from './lib/isoline.js';
 import { StoryPlayer, storiesDrawerHTML } from './ui/story.js';
 import { readHash, buildHash, writeHash, copyLink } from './ui/share.js';
 import { buildToday, todayHTML, todayText, todayPNG } from './ui/today.js';
@@ -332,7 +332,8 @@ async function applyInitialHash() {
 }
 
 // ───────────── Histórias guiadas ─────────────
-function applyStoryStep(story, step) {
+/** opts.frame (exportação para a isoline): salta sem animação, centra o passo na moldura e põe o vento em linhas. */
+function applyStoryStep(story, step, opts = {}) {
   touched = true;
   stopSpin?.();
   if (!$('panel').hidden) closePanel();
@@ -342,7 +343,9 @@ function applyStoryStep(story, step) {
   state.platesAuto = false;
   for (const name of Object.keys(state.ctx)) {
     const spec = step.ctx?.[name];
-    const want = !!spec, mode = typeof spec === 'string' ? spec : DEFAULT_MODE[name];
+    const want = !!spec;
+    let mode = typeof spec === 'string' ? spec : DEFAULT_MODE[name];
+    if (opts.frame && name === 'vento' && mode === 'anim') mode = 'linhas'; // partículas não se leem numa imagem parada
     if (want !== state.ctx[name] || (want && mode && mode !== state.ctxMode[name])) setContext(name, want, mode);
   }
   if (step.range && timeline.range !== step.range) timeline.setRange(step.range);
@@ -351,6 +354,21 @@ function applyStoryStep(story, step) {
     const latest = state.events.tempestade.map((e) => e.track?.at(-1)).filter(Boolean).sort((a, b) => b.time - a.time)[0];
     if (latest) center = [latest.lon, latest.lat];
   }
+  if (opts.frame) {
+    // A moldura é mais pequena do que o ecrã: afasta o zoom na mesma proporção e põe o centro do passo no centro dela
+    const fr = opts.frame.getBoundingClientRect();
+    const W = window.innerWidth, H = window.innerHeight;
+    const cx = fr.left + fr.width / 2, cy = fr.top + fr.height / 2;
+    const side = Math.min(fr.width, fr.height);
+    // vistas do globo inteiro: o globo enche cerca de 90 % da figura (raio do globo ≈ 512·2^z / 2π píxeis)
+    const fill = Math.log2((0.45 * side * 2 * Math.PI) / 512);
+    map.jumpTo({
+      center, zoom: Math.max(step.view.zoom - Math.log2(Math.min(W, H) / side), fill), pitch: step.view.pitch ?? 0, bearing: 0,
+      padding: { left: Math.max(0, 2 * cx - W), right: Math.max(0, W - 2 * cx), top: Math.max(0, 2 * cy - H), bottom: Math.max(0, H - 2 * cy) },
+    });
+    render();
+    return;
+  }
   const small = window.innerWidth < 760;
   map.flyTo({
     center, zoom: step.view.zoom - (small ? 0.6 : 0), pitch: step.view.pitch ?? 0, bearing: 0, duration: 2400, essential: true,
@@ -358,6 +376,67 @@ function applyStoryStep(story, step) {
   });
   render();
   syncHash();
+}
+
+// ───────────── Exportar uma história inteira para a isoline.earth ─────────────
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Espera que os dados e os mosaicos do passo estejam carregados (no máximo ~20 s). */
+async function settle(maxMs = 20000) {
+  const t0 = Date.now();
+  await sleep(300);
+  const pend = [...state.on].map((c) => ensureLoaded(c))
+    .concat(Object.keys(state.ctx).filter((k) => state.ctx[k]).map((k) => ctxLoaded.get(k)).filter(Boolean));
+  await Promise.race([Promise.allSettled(pend), sleep(maxMs)]);
+  render();
+  while (Date.now() - t0 < maxMs) {
+    const busy = [...state.on].some((c) => state.status[c] === 'loading');
+    if (!busy && map.loaded() && map.areTilesLoaded()) break;
+    await sleep(250);
+  }
+  await new Promise((r) => { map.once('idle', r); map.triggerRepaint(); setTimeout(r, 4000); });
+  await sleep(500);
+}
+
+let exporting = false;
+/** Um mapa por passo (os passos `isoline: false` são só para a aula), em 1:1, com a ficha da isoline. */
+async function exportStoryIsoline() {
+  if (exporting || !player.active) return;
+  exporting = true;
+  const story = player.story, back = player.i;
+  const passos = story.steps.map((st, i) => ({ st, i })).filter(({ st }) => st.isoline !== false);
+  const lote = `${story.id}.${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}`;
+  stopSpin?.();
+  capture.enter({ isoline: true, format: '1:1' });
+  let feitas = 0;
+  try {
+    for (const [k, { st, i }] of passos.entries()) {
+      toast(`📤 A preparar o mapa ${k + 1} de ${passos.length}: ${st.title}…`, 30000);
+      player.i = i;
+      applyStoryStep(story, st, { frame: capture.frame });
+      await settle();
+      const opts = legendOpts();
+      const sub = descreverDados({
+        on: [...opts.on], ctx: opts.ctx, mode: opts.mode, plates: opts.plates, rangeLabel: RANGE_LABEL[timeline.range],
+        meteoValid: state.meteo?.meta?.valid ? Date.parse(state.meteo.meta.valid) : null, waveGrid: !!state.waves,
+        waveValid: state.waves ? Date.parse(state.waves.meta.valid) : null,
+      });
+      const titulo = st.isolineTitle ?? st.title;
+      const fig = await capture.figure({ title: titulo, sub, defaults: { title: titulo, sub }, lote, exportCount: passos.length });
+      capture.save(fig);
+      feitas++;
+      await sleep(500);
+    }
+    toast(`📤 ${feitas} mapas guardados nas transferências. No Mac: python3 tools/isoline.py preparar`, 12000);
+  } catch (err) {
+    console.error(err);
+    toast(`⚠️ A exportação parou no mapa ${feitas + 1}: ${err.message}`, 9000);
+  } finally {
+    capture.exit();
+    map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+    exporting = false;
+    player.go(back);
+  }
 }
 
 // ───────────── Desenho ─────────────
@@ -402,7 +481,10 @@ function isolineSources() {
   });
 }
 
-function isolineFicha({ title, sub, defaults }) {
+const RANGE_LABEL = { '24h': 'últimas 24 horas', '7d': 'últimos 7 dias', '30d': 'últimos 30 dias' };
+
+/** extra (exportação de uma história): lote, exportCount */
+function isolineFicha({ title, sub, defaults, lote = null, exportCount = null }) {
   const center = map.getCenter(), zoom = map.getZoom();
   const city = nearestCity(center.lat, center.lng, state.static.cities, 150);
   const area = areaLabel({ center, zoom, city: city?.name, ocean: oceanName(center.lat, center.lng) });
@@ -410,9 +492,8 @@ function isolineFicha({ title, sub, defaults }) {
   const kind = player.active ? 'historia' : ev ? 'evento' : 'mapa';
   const counts = {};
   for (const c of state.on) if (state.status[c] === 'ok') counts[c] = visibleEvents(c).length;
-  const RANGE = { '24h': 'últimas 24 horas', '7d': 'últimos 7 dias', '30d': 'últimos 30 dias' };
   return buildFicha({
-    title, sub, defaults, kind,
+    title, sub, defaults, kind, lote, exportCount,
     story: player.active ? player.story : null, stepIndex: player.i, stepCount: player.story?.steps.length, step: player.active ? player.story.steps[player.i] : null,
     ev, catName: ev ? CATS[ev.cat].nome : null, catIcon: ev ? CATS[ev.cat].icon : null,
     explanation: ev && state.explanation?.ev === ev ? state.explanation.ex : null,
@@ -420,7 +501,7 @@ function isolineFicha({ title, sub, defaults }) {
     meteoValid: state.meteo?.meta?.valid ? Date.parse(state.meteo.meta.valid) : null, meteoCoarse: !!state.meteo?.meta?.coarse,
     waveGrid: !!state.waves, waveValid: state.waves ? Date.parse(state.waves.meta.valid) : null,
     rainTime: state.rainTime, hist: state.hist?.length > 0,
-    center, zoom, area, rangeLabel: RANGE[timeline.range], counts,
+    center, zoom, area, rangeLabel: RANGE_LABEL[timeline.range], counts,
     link: `${PUBLIC_URL}${currentHash()}`,
   });
 }
@@ -856,6 +937,7 @@ async function boot() {
       writeHash(buildHash({ story: player.story.id, step: player.i }));
       shareLink(`${player.story.title} — Pulso da Terra`);
     },
+    onIsoline: () => exportStoryIsoline(),
   });
   ['mousedown', 'touchstart', 'wheel'].forEach((t) => map.on(t, () => { touched = true; }));
   map.on('moveend', syncHash);

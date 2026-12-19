@@ -200,6 +200,29 @@ export function pngText(png, keyword) {
 
 // ── A ficha de cada figura ──
 
+const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const fmtCurto = (t) => { const d = new Date(t); return `${d.getUTCDate()} ${MESES[d.getUTCMonth()]}, ${d.getUTCHours()}h UTC`; };
+
+/** Subtítulo de um diapositivo a partir dos dados no mapa: «Sismos de magnitude 2,5 ou mais · últimos 30 dias». */
+export function descreverDados(x) {
+  const on = new Set(x.on), ctx = x.ctx ?? {}, mode = x.mode ?? {};
+  const P = [];
+  if (on.has('sismo')) P.push(`Sismos de magnitude 2,5 ou mais · ${x.rangeLabel}`);
+  if (on.has('incendio')) P.push('Focos de incêndio vistos por satélite');
+  if (on.has('tempestade')) P.push('Ciclones tropicais ativos');
+  if (on.has('ondulacao')) P.push('Altura das ondas');
+  if (ctx.pressao && ctx.vento) P.push('Pressão e vento');
+  else if (ctx.pressao) P.push('Pressão ao nível do mar');
+  else if (ctx.vento) P.push('Vento a 10 m');
+  if (ctx.chuva) P.push(mode.chuva === 'radar' ? 'Radar de chuva' : 'Chuva por satélite');
+  if (ctx.sst) P.push(mode.sst === 'anom' ? 'Anomalia da temperatura do mar' : 'Temperatura do mar');
+  if (x.plates && !on.has('sismo')) P.push('Placas tectónicas');
+  let s = P.slice(0, 2).join(' · ');
+  const t = ctx.pressao || ctx.vento ? x.meteoValid : on.has('ondulacao') && x.waveGrid ? x.waveValid : null;
+  if (t && !on.has('sismo')) s += ` · NOAA, ${fmtCurto(t)}`;
+  return s;
+}
+
 const COM_ARTIGO = new Set(['Porto', 'Funchal', 'Cairo', 'Rio de Janeiro', 'Recife', 'Panamá', 'Mindelo']);
 
 /** Onde fica o mapa, em português: { de: 'dos Açores', nome: 'Açores' }. `city` só se o centro estiver a menos de 150 km. */
@@ -296,8 +319,10 @@ export function buildFicha(x) {
   const tags = new Set();
 
   if (x.kind === 'historia') {
+    const iso = x.story.isoline ?? {};
     serie = `historia-${slug(x.story.id)}`;
-    capa = { titulo: x.story.title, onde_quando: `História guiada · ${x.stepCount} passos`, linhas: null };
+    const linhas = [...(iso.linhas ?? [])];
+    capa = { titulo: x.story.title, onde_quando: `${iso.onde ?? 'História guiada'} · ${fmtDia(now)}`, linhas: linhas.length ? linhas.slice(0, 4) : null };
     texto = semInstrucoes(x.step.text);
     if (x.story.local && LOCAIS.includes(x.story.local)) local = x.story.local;
   } else if (x.kind === 'evento') {
@@ -338,14 +363,18 @@ export function buildFicha(x) {
     if (Number.isFinite(x.counts?.sismo) && x.on.includes('sismo')) dados.sismos = x.counts.sismo;
   }
 
-  for (const c of x.on) (TAGS[c] ?? []).forEach((t) => tags.add(t));
-  for (const k of ctxOn) (TAGS[k] ?? []).forEach((t) => tags.add(t));
-  if (x.plates) tags.add('#placastectónicas');
-  const r = alvo ? regionPT(alvo.lat, alvo.lng ?? alvo.lon) : null;
-  if (r === 'Açores') tags.add('#Açores');
-  else if (r === 'Madeira') tags.add('#Madeira');
-  else if (r) tags.add('#Portugal');
-  tags.add(categoria === 'analise' ? '#geografia' : '#tempo');
+  const tagsHistoria = x.kind === 'historia' ? x.story.isoline?.hashtags : null;
+  if (tagsHistoria) tagsHistoria.forEach((t) => tags.add(t));
+  else {
+    for (const c of x.on) (TAGS[c] ?? []).forEach((t) => tags.add(t));
+    for (const k of ctxOn) (TAGS[k] ?? []).forEach((t) => tags.add(t));
+    if (x.plates) tags.add('#placastectónicas');
+    const r = alvo ? regionPT(alvo.lat, alvo.lng ?? alvo.lon) : null;
+    if (r === 'Açores') tags.add('#Açores');
+    else if (r === 'Madeira') tags.add('#Madeira');
+    else if (r) tags.add('#Portugal');
+    tags.add(categoria === 'analise' ? '#geografia' : '#tempo');
+  }
 
   const camadas = [...ctxOn.map((k) => (k === 'sst' && x.mode.sst === 'anom' ? 'sstAnom' : k)), ...x.on, ...(x.plates ? ['plates'] : [])]
     .map((k) => LAYER_ALT[k]).filter(Boolean);
@@ -358,6 +387,8 @@ export function buildFicha(x) {
     versao: 1, origem: ORIGEM, tipo: x.kind, serie,
     passo: x.kind === 'historia' ? x.stepIndex + 1 : 1,
     passos: x.kind === 'historia' ? x.stepCount : 1,
+    lote: x.lote || undefined, // exportação de uma história inteira: as figuras do mesmo lote fazem um carrossel
+    exportados: x.exportCount || undefined,
     historia: x.kind === 'historia' ? { id: x.story.id, titulo: x.story.title, icone: x.story.icon, resumo: x.story.summary } : undefined,
     categoria, validade_horas: validadeHoras(categoria, x.kind),
     titulo: x.title, subtitulo: x.sub, alt,

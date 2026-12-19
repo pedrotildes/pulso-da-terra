@@ -128,6 +128,10 @@ python3 tools/isoline.py preparar
    vários passos de uma história guiada — fazem um carrossel), em `propostas/<série>/`. Mostra a capa e o texto,
    confere as regras e os números e faz a pré-visualização dos diapositivos com o próprio publicador
    (`propostas/<série>/previa/`). O `proposta.json` pode ser editado à mão.
+   **Uma história inteira de uma vez:** abre a história (🧭) e carrega em **📤** no cartão. A app faz um mapa 1:1 por
+   passo (os passos só para a aula ficam de fora), com o vento em linhas em vez de partículas, e descarrega-os. O
+   `preparar` junta-os num carrossel com a capa da história (as `linhas` de `isoline` em `js/stories.js`). Se exportares
+   a mesma história outra vez, a exportação nova substitui a anterior.
 4. Para entregar:
 
 ```bash

@@ -56,11 +56,14 @@ export function initCapture({ map, getDefaults, getLegend, getOverlays, onEnter,
   }
 
   let defaults = null;
-  function enter() {
+  /** opts.isoline / opts.format: para a exportação de uma história (força o modo isoline e o formato). */
+  function enter(opts = {}) {
     onEnter?.();
     const d = getDefaults();
     defaults = d;
     tIn.value = d.title; sIn.value = d.sub;
+    if (opts.isoline !== undefined) { isoChk.checked = opts.isoline; applyMode(); }
+    if (opts.format) fmtSel.value = opts.format;
     document.body.classList.add('capture');
     ui.hidden = false;
     layout();
@@ -77,6 +80,25 @@ export function initCapture({ map, getDefaults, getLegend, getOverlays, onEnter,
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !ui.hidden) exit(); });
 
   $('cap-download').addEventListener('click', async () => {
+    const f = await figure();
+    save(f);
+    if (isoline()) {
+      notify(fmtSel.value === '9:16'
+        ? 'Figura 9:16 guardada: é para pores à mão nas stories (o publicador ainda não as publica).'
+        : 'Figura guardada. Para a propor à isoline, corre no Mac: python3 tools/isoline.py preparar');
+    }
+  });
+
+  function save({ blob, name }) {
+    const a = document.createElement('a');
+    a.download = name;
+    a.href = URL.createObjectURL(blob);
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+
+  /** A figura da vista atual: { blob, name, ficha }. `extra` junta-se à ficha da isoline (título, passo, lote…). */
+  async function figure(extra = {}) {
     await document.fonts?.ready;
     // A imagem do mapa só pode ser lida no próprio momento em que é desenhada: copia-se nesse instante.
     const snap = await new Promise((resolve) => {
@@ -93,25 +115,17 @@ export function initCapture({ map, getDefaults, getLegend, getOverlays, onEnter,
     const stamp = now.toISOString().slice(0, 16).replace(/[-:T]/g, '');
     let blob = await renderPNG(snap);
     let name = `pulso-da-terra-${stamp}.png`;
+    let ficha = null;
     if (isoline() && getIsoline) {
       // A ficha vai dentro da PNG: o tools/isoline.py lê-a para montar a proposta
-      const ficha = { ...getIsoline({ title: tIn.value.trim(), sub: sIn.value.trim(), defaults }), formato: fmtSel.value, criada: now.toISOString() };
+      ficha = { ...getIsoline({ title: tIn.value.trim(), sub: sIn.value.trim(), defaults, ...extra }), formato: fmtSel.value, criada: now.toISOString() };
       blob = new Blob([pngWithText(new Uint8Array(await blob.arrayBuffer()), PNG_KEYWORD, JSON.stringify(ficha))], { type: 'image/png' });
       // com segundos e o passo da história: duas figuras seguidas não podem ter o mesmo nome
       const seg = now.toISOString().slice(17, 19);
       name = `isoline-${ficha.serie}-${stamp}${seg}${ficha.passos > 1 ? `-p${String(ficha.passo).padStart(2, '0')}` : ''}${fmtSel.value === '9:16' ? '-story' : ''}.png`;
     }
-    const a = document.createElement('a');
-    a.download = name;
-    a.href = URL.createObjectURL(blob);
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    if (isoline()) {
-      notify(fmtSel.value === '9:16'
-        ? 'Figura 9:16 guardada: é para pores à mão nas stories (o publicador ainda não as publica).'
-        : 'Figura guardada. Para a propor à isoline, corre no Mac: python3 tools/isoline.py preparar');
-    }
-  });
+    return { blob, name, ficha };
+  }
 
   async function renderPNG(src) {
     const [W, H] = dims();
@@ -223,7 +237,7 @@ export function initCapture({ map, getDefaults, getLegend, getOverlays, onEnter,
     return new Promise((res) => out.toBlob(res, 'image/png'));
   }
 
-  return { enter, exit };
+  return { enter, exit, figure, save, frame };
 }
 
 /**
@@ -312,7 +326,26 @@ function drawBlock(ctx, b, x, y0, w, S, dry) {
     }
   }
   if (b.text || b.time) text([b.text, b.time].filter(Boolean).join(' · '), `500 ${S.text}px Inter, sans-serif`, '#d5deeb');
-  if (b.keys) {
+  const keyW = ([, k, t]) => {
+    ctx.font = `800 ${S.text}px Inter, sans-serif`;
+    const kw = ctx.measureText(k).width;
+    ctx.font = `500 ${S.text}px Inter, sans-serif`;
+    return kw + ctx.measureText(` ${t}`).width;
+  };
+  if (b.keys && b.keys.some((it) => keyW(it) > w)) {
+    // uma chave comprida (ex.: «━ 26,5 °C: mínimo para…»): cada uma na sua linha, com o texto a partir dentro da coluna
+    for (const [c, k, t] of b.keys) {
+      ctx.font = `800 ${S.text}px Inter, sans-serif`;
+      const kw = ctx.measureText(`${k} `).width;
+      ctx.font = `500 ${S.text}px Inter, sans-serif`;
+      wrap(ctx, t, w - kw).forEach((line, j) => {
+        y += S.text * 1.3;
+        if (dry) return;
+        if (j === 0) { ctx.font = `800 ${S.text}px Inter, sans-serif`; ctx.fillStyle = c; ctx.fillText(k, x, y - S.text * 0.28); }
+        ctx.font = `500 ${S.text}px Inter, sans-serif`; ctx.fillStyle = '#d5deeb'; ctx.fillText(line, x + kw, y - S.text * 0.28);
+      });
+    }
+  } else if (b.keys) {
     inline(b.keys, `600 ${S.text}px Inter, sans-serif`, ([c, k, t], ix, iy, measure) => {
       ctx.font = `800 ${S.text}px Inter, sans-serif`;
       const kw = ctx.measureText(k).width;
@@ -337,11 +370,23 @@ function drawBlock(ctx, b, x, y0, w, S, dry) {
     y += S.bar + S.ends * 1.25;
     if (!dry) {
       ctx.font = `500 ${S.ends}px Inter, sans-serif`; ctx.fillStyle = '#d5deeb';
-      bar.ends.forEach((e, i) => {
-        const n = bar.ends.length;
-        ctx.textAlign = i === 0 ? 'left' : i === n - 1 ? 'right' : 'center';
-        ctx.fillText(e, x + (n > 1 ? (i / (n - 1)) * w : 0), y - S.ends * 0.15);
+      // rótulos nas pontas e no meio; um rótulo que chocaria com o anterior (ou com o último) não se escreve
+      const n = bar.ends.length;
+      const boxes = bar.ends.map((e, i) => {
+        const tw = ctx.measureText(e).width, px = x + (n > 1 ? (i / (n - 1)) * w : 0);
+        const left = i === 0 ? px : i === n - 1 ? px - tw : px - tw / 2;
+        return { e, i, left, right: left + tw };
       });
+      const gap = S.ends * 0.6;
+      let lastRight = -Infinity;
+      const last = boxes[n - 1];
+      for (const bx of boxes) {
+        const isLast = bx.i === n - 1;
+        if (!isLast && (bx.left < lastRight + gap || (n > 1 && bx.right > last.left - gap))) continue;
+        ctx.textAlign = 'left';
+        ctx.fillText(bx.e, bx.left, y - S.ends * 0.15);
+        lastRight = bx.right;
+      }
       ctx.textAlign = 'left';
     }
   }

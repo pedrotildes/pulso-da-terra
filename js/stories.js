@@ -1,6 +1,10 @@
 // Histórias guiadas: percursos curtos para a sala de aula.
 // Cada passo define a vista do mapa, as camadas ligadas e um texto (com [[termos]] do glossário).
 // view: { center: [lon, lat], zoom, pitch? }  ·  focus: 'tempestade' centra no ciclone mais recente, se houver.
+// isoline: o carrossel para a isoline.earth (botão 📤 da história): `onde` para a capa, até 4 `linhas` curtas (cerca de
+// 26 letras; só com números que estão nos textos dos passos) e hashtags.
+// Um passo com `isoline: false` é só para a aula (instruções para clicar) e não entra no carrossel; `isolineTitle` dá
+// ao diapositivo outro título quando o da aula fala de algo que a figura não mostra.
 
 export const STORIES = [
   {
@@ -8,6 +12,8 @@ export const STORIES = [
     icon: '🌋',
     title: 'O Anel de Fogo',
     summary: 'Porque é que à volta do Pacífico há tantos sismos e vulcões.',
+    isoline: { onde: 'Oceano Pacífico', linhas: ['Cerca de 40 000 km', 'Cerca de 90% dos sismos', 'Do Japão aos Andes'],
+      hashtags: ['#aneldefogo', '#sismos', '#vulcões', '#placastectónicas', '#geografia'] },
     steps: [
       { title: 'Uma cintura à volta do Pacífico', view: { center: [-170, 8], zoom: 1.3 }, layers: ['sismo', 'vulcao'], plates: true, range: '30d',
         text: 'Repara nos sismos dos últimos 30 dias e nos pequenos triângulos dos vulcões: desenham um anel à volta do Oceano Pacífico, com cerca de 40 000 km. É o [[anel de fogo]], onde acontecem cerca de 90% dos sismos do planeta.' },
@@ -19,7 +25,7 @@ export const STORIES = [
         text: 'A placa Indo-Australiana mergulha por baixo da placa de Sunda e forma um [[arco vulcânico]] com mais de 120 vulcões ativos, como o Krakatau, o Tambora e o Merapi. Em 2004, um sismo de M9,1 ao largo de Sumatra provocou um [[tsunami]] que atingiu 14 países.' },
       { title: 'Alasca e ilhas Aleutas', view: { center: [-165, 55], zoom: 3.3 }, layers: ['sismo', 'vulcao'], plates: true,
         text: 'No norte do Pacífico, a placa do Pacífico mergulha por baixo da Norte-Americana e forma o arco das Aleutas, uma fila de ilhas vulcânicas. Em 1964, o Alasca sofreu o segundo maior sismo alguma vez registado (M9,2).' },
-      { title: 'Agora és tu', view: { center: [-170, 8], zoom: 1.4 }, layers: ['sismo', 'vulcao'], plates: true,
+      { title: 'Agora és tu', isoline: false, view: { center: [-170, 8], zoom: 1.4 }, layers: ['sismo', 'vulcao'], plates: true,
         text: 'Clica num sismo do anel: o painel «Porquê aqui?» mostra a fronteira de placas mais próxima e a que velocidade as placas se movem. Desafio: encontra um sismo profundo (cor violeta). Só existem em zonas de subducção — consegues explicar porquê?' },
     ],
   },
@@ -27,6 +33,8 @@ export const STORIES = [
     id: 'acores',
     icon: '🏝️',
     local: 'Açores', // para a isoline.earth (campo `local` da proposta)
+    isoline: { onde: 'Açores', linhas: ['Três placas, um arquipélago', 'O Rifte da Terceira', 'Até Lisboa, 1755'],
+      hashtags: ['#Açores', '#sismos', '#vulcões', '#placastectónicas', '#geografia'] },
     title: 'Porque tremem os Açores?',
     summary: 'Três placas, uma dorsal, um rifte e o caminho até ao sismo de Lisboa de 1755.',
     steps: [
@@ -40,7 +48,7 @@ export const STORIES = [
         text: 'Para leste, a fronteira entre a Euroasiática e a Núbia torna-se uma [[falha transformante]] — a Falha da Glória — onde as placas deslizam lado a lado. Em 1941 originou no mar, a sul dos Açores, um sismo de magnitude próxima de 8.' },
       { title: 'Até Lisboa: 1755', view: { center: [-10.5, 37.2], zoom: 4.8 }, layers: ['sismo'], plates: true,
         text: 'Mais a leste, perto do Golfo de Cádis, as placas aproximam-se cerca de 4 mm por ano. Pensa-se que foi aqui a origem do sismo de 1 de novembro de 1755 (magnitude estimada entre 8,5 e 9), seguido de um [[tsunami]] e de incêndios que destruíram grande parte de Lisboa.' },
-      { title: 'Experimenta', view: { center: [-28, 38.6], zoom: 5.4 }, layers: ['sismo', 'vulcao'], plates: true,
+      { title: 'Experimenta', isoline: false, view: { center: [-28, 38.6], zoom: 5.4 }, layers: ['sismo', 'vulcao'], plates: true,
         text: 'Na linha do tempo escolhe «30 dias» e carrega em ▶. Depois clica num sismo dos Açores: no «Histórico sísmico» vês quantos sismos de magnitude 5 ou mais há aqui, em média, por ano.' },
     ],
   },
@@ -49,6 +57,8 @@ export const STORIES = [
     icon: '🌀',
     title: 'Como nasce um ciclone',
     summary: 'Mar quente, rotação da Terra e os ventos que os empurram.',
+    isoline: { onde: 'Oceanos tropicais', linhas: ['Mar acima de 26,5 °C', 'A partir de 5° de latitude', 'A rotação da Terra', 'Os ventos que os empurram'],
+      hashtags: ['#ciclones', '#furacões', '#oceano', '#meteorologia', '#geografia'] },
     steps: [
       { title: 'Água quente: o combustível', view: { center: [100, 2], zoom: 1.5 }, layers: ['tempestade'], ctx: { sst: true },
         text: 'As cores mostram a [[temperatura da superfície do mar]]. A linha vermelha marca os 26,5 °C: só onde a água está acima disto um ciclone tropical consegue nascer. Repara que esta zona fica sobretudo entre os trópicos.' },
@@ -67,6 +77,8 @@ export const STORIES = [
     icon: '🔥',
     title: 'África em chamas',
     summary: 'A estação seca e as queimadas que se veem do espaço.',
+    isoline: { onde: 'África', linhas: ['Milhares de focos de calor', 'A estação seca', 'Fogo para limpar terrenos', 'Um ritmo que se repete'],
+      hashtags: ['#África', '#incêndios', '#savana', '#satélite', '#geografia'] },
     steps: [
       { title: 'Milhares de pontos', view: { center: [18, 6], zoom: 2.6 }, layers: ['incendio'],
         text: 'Cada ponto laranja é um foco de calor detetado por satélite (VIIRS) no último dia. Entre dezembro e fevereiro, a faixa a sul do Sara — o Sahel e as savanas — enche-se de pontos.' },
@@ -74,7 +86,7 @@ export const STORIES = [
         text: 'Nesta altura é a [[estação seca]] no hemisfério norte dos trópicos: a [[ZCIT]], com as suas chuvas, deslocou-se para sul, e a erva das savanas secou. Muitos agricultores e pastores usam o fogo para limpar terrenos — a maioria destes pontos são [[queimada|queimadas]], não incêndios acidentais.' },
       { title: 'Seis meses depois', view: { center: [25, -12], zoom: 3.2 }, layers: ['incendio'],
         text: 'Entre junho e setembro acontece o contrário: a ZCIT sobe para norte, chove no Sahel, e são as savanas de Angola, da Zâmbia e de Moçambique que ficam secas e cheias de focos. É um ritmo que se repete todos os anos.' },
-      { title: 'Vê com os teus olhos', view: { center: [18, 0], zoom: 2.4 }, layers: ['incendio', 'ar'], range: '30d',
+      { title: 'Vê com os teus olhos', isoline: false, view: { center: [18, 0], zoom: 2.4 }, layers: ['incendio', 'ar'], range: '30d',
         text: 'Na linha do tempo, escolhe «30 dias» e carrega em ▶: os focos de incêndio mudam de dia para dia. Liguei também a qualidade do ar — o fumo das queimadas chega às cidades.' },
     ],
   },
@@ -83,6 +95,8 @@ export const STORIES = [
     icon: '🌬️',
     title: 'O tempo em Portugal',
     summary: 'Anticiclones, depressões, vento e as tempestades de inverno.',
+    isoline: { onde: 'Portugal e o Atlântico Norte', linhas: ['Anticiclones e depressões', 'O Anticiclone dos Açores', 'Vento e ondas', 'A chuva no radar'],
+      hashtags: ['#Portugal', '#tempo', '#meteorologia', '#vento', '#geografia'] },
     steps: [
       { title: 'Ler um mapa do tempo', view: { center: [-20, 42], zoom: 3.2 }, layers: [], ctx: { pressao: true, vento: 'linhas' },
         text: 'As linhas com números são isóbaras: unem pontos com a mesma [[pressão atmosférica]]. «A» marca anticiclones (altas pressões) e «B» depressões (baixas pressões). As linhas finas com setas mostram o caminho do vento e as cores a sua força — repara como o vento roda à volta dos centros de pressão.' },
@@ -92,7 +106,7 @@ export const STORIES = [
         text: 'Mais a norte, perto da Islândia, formam-se depressões onde o ar polar encontra ar mais ameno. Rodam ao contrário dos ponteiros do relógio e trazem [[frente fria|frentes]], chuva e vento — repara nas faixas de chuva vistas por satélite, enroladas à volta delas.' },
       { title: 'Vento e ondas', view: { center: [-16, 42], zoom: 3.6 }, layers: ['ondulacao'], ctx: { vento: 'anim' },
         text: 'Onde as isóbaras estão apertadas, o vento é forte. E o vento forte, a soprar muito tempo sobre muito mar (o [[fetch]]), cria ondas grandes — as cores mostram a altura das ondas e o tracejado o caminho que fazem até à costa.' },
-      { title: 'Chuva agora e avisos', view: { center: [-8.5, 39.5], zoom: 5.6 }, layers: [], ctx: { chuva: 'radar' },
+      { title: 'Chuva agora e avisos do IPMA', isolineTitle: 'A chuva agora, no radar', view: { center: [-8.5, 39.5], zoom: 5.6 }, layers: [], ctx: { chuva: 'radar' },
         text: 'Este é o radar de precipitação das últimas horas, a cada 10 minutos: vês a chuva a avançar sobre o país. Carrega em «📍 Perto de mim» para ver os avisos do IPMA para a tua zona — no inverno, muitos são de vento, chuva e agitação marítima trazidos por estas depressões.' },
     ],
   },
@@ -101,6 +115,8 @@ export const STORIES = [
     icon: '🌊',
     title: 'As ondas gigantes da Nazaré',
     summary: 'Das tempestades do Atlântico ao canhão submarino.',
+    isoline: { onde: 'Nazaré e o Atlântico Norte', linhas: ['Nascem em tempestades', 'Um canhão submarino', 'Ondas com mais de 20 m', 'Períodos de 15 a 20 s'],
+      hashtags: ['#Nazaré', '#ondas', '#ondulação', '#Portugal', '#geografia'] },
     steps: [
       { title: 'Nascem longe, em tempestades', view: { center: [-25, 47], zoom: 2.8 }, layers: ['ondulacao'], ctx: { pressao: true, vento: 'anim' },
         text: 'No inverno, as grandes depressões do Atlântico Norte geram ondas enormes que viajam milhares de quilómetros até à costa portuguesa, já como [[ondulação]].' },

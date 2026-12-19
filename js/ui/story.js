@@ -15,11 +15,12 @@ export function storiesDrawerHTML() {
 
 /** Leitor de histórias: mostra o cartão do passo e avisa main.js para mudar o mapa. */
 export class StoryPlayer {
-  constructor(el, { onStep, onExit, onShare }) {
+  constructor(el, { onStep, onExit, onShare, onIsoline }) {
     this.el = el;
     this.onStep = onStep;
     this.onExit = onExit;
     this.onShare = onShare;
+    this.onIsoline = onIsoline;
     this.story = null;
     this.i = 0;
     el.addEventListener('click', (e) => {
@@ -30,6 +31,7 @@ export class StoryPlayer {
       else if (nav === 'next') this.i + 1 < this.story.steps.length ? this.go(this.i + 1) : this.exit();
       else if (nav === 'exit') this.exit();
       else if (nav === 'share') this.onShare?.();
+      else if (nav === 'isoline') this.onIsoline?.();
       else if (nav.startsWith('dot')) this.go(+nav.slice(3));
     });
     document.addEventListener('keydown', (e) => {
@@ -55,7 +57,7 @@ export class StoryPlayer {
     this.i = i;
     const s = this.story, st = s.steps[i], last = i === s.steps.length - 1;
     this.el.innerHTML = `<div class="st-head"><span>${s.icon} ${esc(s.title)}</span>
-        <span class="st-actions"><button type="button" data-nav="share" title="Copiar link para este passo">🔗</button><button type="button" data-nav="exit" aria-label="Sair da história">×</button></span></div>
+        <span class="st-actions"><button type="button" data-nav="isoline" title="Exportar a história para a isoline.earth: um mapa por passo">📤</button><button type="button" data-nav="share" title="Copiar link para este passo">🔗</button><button type="button" data-nav="exit" aria-label="Sair da história">×</button></span></div>
       <h3>${esc(st.title)}</h3>
       <p>${glossaryHTML(st.text)}</p>
       <div class="st-nav">

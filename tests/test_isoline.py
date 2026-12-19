@@ -23,7 +23,7 @@ TEM_NODE = shutil.which("node") is not None
 NODE = r"""
 import { buildFicha, pngWithText, areaLabel } from './js/lib/isoline.js';
 import { writeFileSync } from 'node:fs';
-const [out, kind] = process.argv.slice(-2);
+const [out, kind, lote] = process.argv.slice(-3);
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const now = Date.parse('2026-12-19T12:00:00Z');
 const comum = { on: ['sismo'], plates: true, ctx: {}, mode: {}, rangeLabel: 'últimos 30 dias', counts: { sismo: 41 }, now, link: 'https://pedrotildes.github.io/pulso-da-terra/#x' };
@@ -33,6 +33,13 @@ if (kind === 'sismo') {
   fichas = [buildFicha({ ...comum, title: ev.title, sub: 'Sismos · 19 dez', defaults: { title: ev.title, sub: 'Sismos · 19 dez' }, kind: 'evento', ev,
     catName: 'Sismos', catIcon: '🫨', center: { lat: 38.6, lng: -27.3 }, zoom: 6, area: areaLabel({ center: { lat: 38.6, lng: -27.3 }, zoom: 6 }),
     explanation: { paragraphs: ['Os Açores ficam junto à [[junção tripla]] de três placas, que se afastam 2 cm por ano.'] } })];
+} else if (kind === 'lote') {
+  const { STORIES } = await import('./js/stories.js');
+  const story = STORIES.find((s) => s.id === 'acores');
+  fichas = story.steps.slice(0, 3).map((step, i) => buildFicha({ ...comum, title: step.title, sub: 'Sismos de magnitude 2,5 ou mais · últimos 30 dias',
+    defaults: { title: step.title, sub: 'Sismos de magnitude 2,5 ou mais · últimos 30 dias' }, kind: 'historia', story, step, stepIndex: i, stepCount: 6,
+    center: { lat: 38.6, lng: -28 }, zoom: 5.2, area: areaLabel({ center: { lat: 38.6, lng: -28 }, zoom: 5.2 }),
+    lote, exportCount: 3 }));
 } else {
   const story = { id: 'acores', title: 'Porque tremem os Açores?', icon: '🏝️', summary: 'Três placas, uma dorsal e um rifte.', local: 'Açores' };
   const steps = [{ title: 'Três placas num só arquipélago', text: 'Os Açores ficam junto à [[junção tripla]].' },
@@ -42,13 +49,13 @@ if (kind === 'sismo') {
 }
 fichas.forEach((f, i) => {
   const ficha = { ...f, formato: '1:1', criada: new Date(now + i * 60e3).toISOString() };
-  writeFileSync(`${out}/isoline-${f.serie}-2026121912${String(i).padStart(2, '0')}.png`, pngWithText(png, 'isoline', JSON.stringify(ficha)));
+  writeFileSync(`${out}/isoline-${f.serie}-${lote ?? ''}2026121912${String(i).padStart(2, '0')}.png`, pngWithText(png, 'isoline', JSON.stringify(ficha)));
 });
 """
 
 
-def figuras(pasta: Path, kind: str) -> None:
-    subprocess.run(["node", "--input-type=module", "-e", NODE, str(pasta), kind], cwd=RAIZ, check=True)
+def figuras(pasta: Path, kind: str, lote: str = "") -> None:
+    subprocess.run(["node", "--input-type=module", "-e", NODE, str(pasta), kind, lote], cwd=RAIZ, check=True)
 
 
 class Numeros(unittest.TestCase):
@@ -107,6 +114,23 @@ class Caminho(unittest.TestCase):
         self.assertIn("\n\nExplora estes dados no Pulso da Terra: pedrotildes.github.io/pulso-da-terra\n\nDados: ", p["texto"])
         self.assertEqual(isoline.conferir_regras(p, pasta), [])
         fichas = json.loads((pasta / "fichas.json").read_text(encoding="utf-8"))
+        self.assertEqual(isoline.conferir_numeros(p, isoline.permitidos(fichas)), [])
+        if TEM_PUBLICADOR:
+            self.assertIsNone(isoline.validar_no_publicador(pasta))
+
+    def test_historia_exportada_de_uma_vez_substitui_a_anterior(self):
+        figuras(self.downloads, "lote", "acores.1")
+        isoline.preparar(self.downloads, self.propostas)
+        figuras(self.downloads, "lote", "acores.2")
+        (pasta,) = isoline.preparar(self.downloads, self.propostas)
+        fichas = json.loads((pasta / "fichas.json").read_text(encoding="utf-8"))
+        self.assertEqual({f["lote"] for f in fichas}, {"acores.2"})
+        self.assertEqual(len(list((pasta / "figuras").glob("*.png"))), 3)
+        p = json.loads((pasta / "proposta.json").read_text(encoding="utf-8"))
+        self.assertEqual(p["capa"]["linhas"], ["Três placas, um arquipélago", "O Rifte da Terceira", "Até Lisboa, 1755"])
+        self.assertEqual(p["capa"]["onde_quando"], "Açores · 19 de dezembro de 2026")
+        self.assertEqual([s["subtitulo"] for s in p["slides"]], ["Sismos de magnitude 2,5 ou mais · últimos 30 dias"] * 3)
+        self.assertEqual(isoline.conferir_regras(p, pasta), [])
         self.assertEqual(isoline.conferir_numeros(p, isoline.permitidos(fichas)), [])
         if TEM_PUBLICADOR:
             self.assertIsNone(isoline.validar_no_publicador(pasta))

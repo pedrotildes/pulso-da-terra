@@ -308,15 +308,15 @@ def montar(fichas: list[dict], ligacao: bool = True, agora: datetime | None = No
 
     hist = primeira.get("historia")
     if hist:
+        # A capa vem da história (stories.js: onde e linhas)
         titulos = [s["titulo"] for s in slides]
-        capa = {
-            "titulo": hist["titulo"],
-            "onde_quando": f"História guiada · {len(slides)} {'mapa' if len(slides) == 1 else 'mapas'}",
-            "linhas": titulos if len(titulos) <= 4 and all(len(t) <= 28 for t in titulos) else None,
-        }
-        if not capa["linhas"] and hist.get("resumo"):
+        capa = dict(primeira.get("capa") or {"titulo": hist["titulo"]})
+        if not capa.get("linhas"):
+            capa["linhas"] = titulos if len(titulos) <= 4 and all(len(t) <= 28 for t in titulos) else None
+        if not capa.get("linhas") and hist.get("resumo"):
             capa["numero_legenda"] = hist["resumo"]
-        capa["alt"] = f"Capa: {hist['titulo']}" + (f" ({'; '.join(titulos)})" if capa["linhas"] else "") + "."
+        linhas = capa.get("linhas") or []
+        capa["alt"] = (f"Capa: {hist['titulo']}" + (f" ({'; '.join(linhas)})" if linhas else "") + ".")[:MAX_ALT]
         corpo = [f"{hist.get('icone', '')} {hist['titulo']}".strip(), hist.get("resumo", "")]
         corpo += [f"▸ {s['titulo']}\n{f['texto']}" if f.get("texto") else f"▸ {s['titulo']}" for s, f in zip(slides, fichas)]
     else:
@@ -448,13 +448,31 @@ def preparar(downloads: Path, propostas: Path, ligacao: bool = True, mover: bool
         figs = pasta / "figuras"
         figs.mkdir(exist_ok=True)
         anteriores = ler_json(pasta / "fichas.json") if (pasta / "fichas.json").exists() else []
-        if anteriores and (pasta / "proposta.json").exists():
+        # Uma história exportada de uma vez (botão 📤) traz um «lote»: o lote mais recente substitui as figuras anteriores
+        lotes = sorted({f.get("lote") for _, f in itens if f.get("lote")})
+        if lotes:
+            if len(lotes) > 1:
+                print(f"  ↻ {serie}: há {len(lotes)} exportações desta história; fico com a mais recente.")
+            velhas = [p for p, f in itens if f.get("lote") != lotes[-1]]
+            if velhas:  # tiram-se das transferências para não voltarem a aparecer
+                (pasta / "descartadas").mkdir(exist_ok=True)
+                for p in velhas:
+                    (shutil.move if mover else shutil.copy2)(str(p), pasta / "descartadas" / p.name)
+            itens = [(p, f) for p, f in itens if f.get("lote") == lotes[-1]]
+            if anteriores:
+                print(f"  ↻ {serie}: esta exportação substitui as {len(anteriores)} figura(s) que já lá estavam.")
+                for f in anteriores:
+                    (figs / f["_ficheiro"]).unlink(missing_ok=True)
+                anteriores = []
+        elif anteriores and (pasta / "proposta.json").exists():
             print(f"  ↻ {serie}: junto {len(itens)} figura(s) às {len(anteriores)} que já lá estavam (a proposta é refeita).")
         for png, ficha in itens:
             destino = figs / png.name
             (shutil.move if mover else shutil.copy2)(str(png), destino)
             ficha["_ficheiro"] = png.name
             anteriores.append(ficha)
+        if len(anteriores) > MAX_SLIDES:
+            print(f"  ⚠️  {serie}: {len(anteriores)} figuras; o carrossel leva no máximo {MAX_SLIDES} (fico com as primeiras).")
         fichas = ordenar(anteriores)[:MAX_SLIDES]
         escrever_json(pasta / "fichas.json", fichas)
         construir(pasta, fichas, ligacao)
