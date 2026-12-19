@@ -177,3 +177,37 @@ test('campo de cores do vento: transparente com ar parado, colorido com vento fo
   windFieldPixels({ wind: (lat) => { lats.push(lat); return [0, 0]; } }, 0, 0, 0, 4);
   assert.ok(lats[0] > 60 && lats.at(-1) < -60);
 });
+
+test('ondas: grelha descodifica, ignora terra e dá linhas que param na costa', async () => {
+  const { WaveGrid, waveGridFromJSON } = await import('../js/data/waves.js');
+  const { streamlines } = await import('../js/lib/streamlines.js');
+  const { waveFieldPixels } = await import('../js/ui/wavefield.js');
+  // grelha sintética 1°: mar a oeste de 10°W com ondas de 4 m vindas de oeste (270°), terra a leste
+  const nx = 360, ny = 181, n = nx * ny;
+  const h = new Float32Array(n), dir = new Float32Array(n), t = new Float32Array(n);
+  for (let i = 0; i < ny; i++) for (let j = 0; j < nx; j++) {
+    const lon = -180 + j, k = i * nx + j;
+    h[k] = lon < -10 ? 4 : NaN; dir[k] = 270; t[k] = 12;
+  }
+  const g = new WaveGrid({ nx, ny, lon0: -180, lat0: 90, d: 1, h, dir, t });
+  const s = g.sampleAt(40, -20);
+  near(s.h, 4, 1e-6); near(s.t, 12, 1e-6); near(s.dir, 270, 1e-6);
+  assert.equal(g.sampleAt(40, 0), null); // terra
+  const [u, v] = g.propagation(40, -20);
+  assert.ok(u > 3.9 && Math.abs(v) < 1e-6, 'vindas de oeste, viajam para leste');
+  const fc = streamlines({ wind: (la, lo) => g.propagation(la, lo) }, { zoom: 4, west: -25, east: 0, south: 35, north: 45 }, { scale: 1, minSpeed: 0.2 });
+  assert.ok(fc.features.length > 5);
+  for (const f of fc.features) for (const [lo] of f.geometry.coordinates) assert.ok(lo <= -9.4, `linha em terra: ${lo}`);
+  near(fc.features[0].properties.ws, 4, 1e-6);
+  // campo de cores: mar colorido, terra transparente
+  const px = waveFieldPixels(g, 3, 3, 2, 8);
+  assert.ok(px.some((val, i) => i % 4 === 3 && val > 0) && px.some((val, i) => i % 4 === 3 && val === 0));
+  // ficheiro real (se existir)
+  const f = new URL('../data/meteo/waves.json', import.meta.url);
+  if (existsSync(f)) {
+    const real = waveGridFromJSON(JSON.parse(readFileSync(f, 'utf8')));
+    const pt = real.sampleAt(39.5, -10);
+    assert.ok(pt && pt.h > 0 && pt.h < 20 && pt.t > 2);
+    assert.equal(real.sampleAt(40, -4), null); // Madrid é terra
+  }
+});

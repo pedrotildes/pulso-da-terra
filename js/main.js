@@ -3,12 +3,14 @@ import { CATS, CAT_ORDER, DEFAULT_ON, CREDITS } from './config.js';
 import { loadQuakes, loadQuakeHistory, summarizeHistory } from './data/usgs.js';
 import { loadEonet } from './data/eonet.js';
 import { loadGdacs } from './data/gdacs.js';
-import { loadWaves, loadAir, loadHeat, loadPointNow, nearestCity, loadPressure } from './data/openmeteo.js';
+import { loadWaves, loadAir, loadHeat, loadPointNow, nearestCity, loadPressure, oceanName } from './data/openmeteo.js';
 import { buildPressure, buildPressureFromGrid, buildIsotherm, pressurePoints, PRESSURE_GRID } from './lib/isolines.js';
 import { loadGFS, gridFromSamples } from './data/gfs.js';
 import { windArrows } from './lib/windarrows.js';
 import { streamlines } from './lib/streamlines.js';
 import { registerWindFieldProtocol, setFieldGrid } from './ui/windfield.js';
+import { registerWaveFieldProtocol, setWaveFieldGrid } from './ui/wavefield.js';
+import { loadWaveGrid } from './data/waves.js';
 import { WindParticles } from './ui/windparticles.js';
 import { registerRainProtocols } from './ui/raincolors.js';
 import { RasterLoop, radarFrames, imergFrames } from './ui/radar.js';
@@ -21,7 +23,7 @@ import { haversineKm } from './lib/geo.js';
 import { createMap, startSpin } from './ui/map.js';
 import {
   setupLayers, setVisible, setPlatesVisible, setCategoryData, setFireDays, setSelection, setFeltRings, setArea,
-  setNearCircle, StormMarkers, PulseMarkers, INTERACTIVE, onNearSide, setHistory, setContextVisible, setPressureData, setIsotherm, setWindArrows, setStreamlines, refreshWindField,
+  setNearCircle, StormMarkers, PulseMarkers, INTERACTIVE, onNearSide, setHistory, setContextVisible, setPressureData, setIsotherm, setWindArrows, setStreamlines, refreshWindField, setWaveLines, refreshWaveField,
 } from './ui/layers.js';
 import { renderSidebar, updateSidebar } from './ui/sidebar.js';
 import { renderEventPanel, nowHTML, renderNearPanel, historyHTML } from './ui/panel.js';
@@ -51,6 +53,7 @@ const state = {
   ctx: { pressao: false, vento: false, chuva: false, sst: false },
   ctxMode: { vento: 'linhas', chuva: 'sat', sst: 'temp' },
   meteo: null,
+  waves: null, // grelha de ondas da NOAA (GFS-Wave)
   rainTime: null,
   rainSatDaily: false, // recurso: média diária se a animação por satélite falhar
   static: null,
@@ -108,7 +111,17 @@ const loaders = {
   gdacs: () => loadSet(['vulcao', 'incendio', 'cheia', 'seca'], () => loadGdacs(30), 'gd-'),
   calor: () => loadSet(['calor'], () => loadHeat(state.static.grid.land, state.static.cities), 'ht-'),
   ar: () => loadSet(['ar'], () => loadAir(state.static.cities), 'aq-'),
-  ondulacao: () => loadSet(['ondulacao'], () => loadWaves(state.static.grid.ocean), 'wv-'),
+  ondulacao: () => loadSet(['ondulacao'], async () => {
+    const g = await loadWaveGrid();
+    if (g) {
+      state.waves = g;
+      setWaveFieldGrid(g);
+      refreshWaveField(map);
+      waveKey = '';
+      return [];
+    }
+    return loadWaves(state.static.grid.ocean); // recurso: pontos da Open-Meteo (setas)
+  }, 'wv-'),
 };
 const lazyLoaded = new Map();
 function ensureLoaded(cat) {
@@ -137,6 +150,32 @@ function viewForArrows() {
   const b = map.getBounds();
   return { zoom: z, west: b.getWest(), east: b.getEast(), south: Math.max(-80, b.getSouth()), north: Math.min(80, b.getNorth()) };
 }
+// Linhas de propagação das ondas para a vista atual (com cache, como o vento).
+let waveKey = '';
+function updateWaveLines() {
+  if (!state.on.has('ondulacao') || !state.waves) return;
+  const v = viewForArrows();
+  const key = `${v.zoom.toFixed(2)}|${v.west?.toFixed(2)}|${v.south?.toFixed(2)}|${state.waves.meta.valid}`;
+  if (key === waveKey) return;
+  waveKey = key;
+  const g = state.waves;
+  setWaveLines(map, streamlines({ wind: (la, lo) => g.propagation(la, lo) }, v, { sepPx: 24, scale: 1, minSpeed: 0.2 }));
+}
+
+/** «Evento» de ondulação num ponto do mar, a partir da grelha da NOAA (para o painel «Porquê aqui?»). */
+function waveEventAt(lat, lon) {
+  const s = state.waves?.sampleAt(lat, lon);
+  if (!s) return null;
+  const ev = {
+    id: `wg-${lat.toFixed(2)}_${lon.toFixed(2)}`, cat: 'ondulacao', lat, lon,
+    title: `Ondulação de ${s.h.toLocaleString('pt-PT', { maximumFractionDigits: 1 })} m — ${oceanName(lat, lon)}`,
+    time: Date.parse(state.waves.meta.valid), mag: s.h, source: 'NOAA GFS-Wave (WaveWatch III)',
+    extra: { dir: s.dir, period: s.t },
+  };
+  state.byId.set(ev.id, ev);
+  return ev;
+}
+
 // Setas ou linhas de corrente para a vista atual; só recalcula quando a vista, o modo ou os dados mudam.
 let windKey = '';
 function updateWindArrows() {
@@ -174,8 +213,8 @@ const ctxLoaders = {
     setPressureData(map, built, centers);
   },
   async sst() {
-    await ensureLoaded('ondulacao');
-    const pts = state.events.ondulacao.filter((e) => e.extra?.sst != null).map((e) => ({ lat: e.lat, lon: e.lon, sst: e.extra.sst }));
+    const marine = await loadWaves(state.static.grid.ocean); // temperatura do mar nos pontos da Open-Meteo
+    const pts = marine.filter((e) => e.extra?.sst != null).map((e) => ({ lat: e.lat, lon: e.lon, sst: e.extra.sst }));
     if (!pts.length) throw new Error('Temperatura do mar indisponível de momento');
     setIsotherm(map, buildIsotherm(pts, 26.5));
   },
@@ -246,6 +285,14 @@ async function openEventById(id) {
     const vnum = +id.slice(4);
     const row = state.static.volcanoes.rows.find((r) => r[8] === vnum);
     if (row) select(volcanoFromFeature({ properties: { name: row[0], country: row[1], vnum }, geometry: { coordinates: [row[3], row[2]] } }));
+    return;
+  }
+  if (id.startsWith('wg-')) {
+    await ensureLoaded('ondulacao');
+    const [la, lo] = id.slice(3).split('_').map(Number);
+    if (!state.on.has('ondulacao')) { state.on.add('ondulacao'); render(); }
+    const ev = waveEventAt(la, lo);
+    if (ev) select(ev);
     return;
   }
   const waitFor = {
@@ -324,6 +371,7 @@ function counts() {
   const out = {};
   for (const c of CAT_ORDER) {
     if (state.status[c] !== 'ok') continue;
+    if (c === 'ondulacao' && state.waves) continue; // campo contínuo: sem contagem
     const v = visibleEvents(c);
     out[c] = c === 'calor' ? v.filter((e) => e.extra?.wave).length : v.length;
   }
@@ -364,6 +412,7 @@ function render() {
       sub.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
     }
   }
+  updateWaveLines();
   const wantParticles = state.ctx.vento && state.ctxMode.vento === 'anim' && !!state.meteo;
   if (wantParticles && !particles.on) { particles.setGrid(state.meteo); particles.start(); }
   if (!wantParticles && particles.on) particles.stop();
@@ -539,7 +588,7 @@ const ABOUT = `<div class="about"><h2>ℹ️ Sobre o Pulso da Terra</h2>
 <li><b>Secas</b> — GDACS / Observatório Global de Secas (Copernicus).</li>
 <li><b>Calor e frio</b> — previsões Open-Meteo comparadas com as normais 1991–2020 da NASA POWER (critério simplificado: 3 dias seguidos a ±5 °C do normal).</li>
 <li><b>Qualidade do ar</b> — Open-Meteo / Copernicus CAMS (índice europeu EAQI) em 135 cidades.</li>
-<li><b>Ondulação</b> — Open-Meteo Marine.</li>
+<li><b>Ondulação</b> — modelo de ondas GFS-Wave / WaveWatch III da NOAA (grelha de 0,5°, domínio público): altura, período e direção; toca no mar para ver o estado do mar nesse ponto.</li>
 <li><b>Pressão e vento</b> — modelo GFS da NOAA (grelha global de 1°, domínio público), atualizado de 6 em 6 horas; isóbaras e partículas calculadas pela app.</li>
 <li><b>Chuva</b> — satélites NASA GPM IMERG (meia em meia hora, com algumas horas de atraso) e radar RainViewer (uso pessoal e educativo).</li>
 <li><b>Temperatura do mar e anomalias</b> — NASA GHRSST MUR (via GIBS) e Open-Meteo Marine (linha dos 26,5 °C).</li>
@@ -573,6 +622,7 @@ async function boot() {
 
   registerRainProtocols();
   registerWindFieldProtocol();
+  registerWaveFieldProtocol();
   loader('A preparar o globo e as placas tectónicas…');
   try {
     [map, state.static] = await Promise.all([createMap('map'), loadStatic()]);
@@ -593,6 +643,7 @@ async function boot() {
   satRain = new RasterLoop(map, { prefix: 'imerg', loadFrames: () => imergFrames(6), onFrame: onRainFrame, maxzoom: 8, interval: 800, opacity: 1,
     refreshMs: 30 * 60e3, attribution: 'Chuva por satélite: NASA GPM IMERG (GIBS)' });
   map.on('moveend', updateWindArrows);
+  map.on('moveend', updateWaveLines);
   storms = new StormMarkers(map, (e) => select(e));
   pulses = new PulseMarkers(map);
   stopSpin = startSpin(map);
@@ -622,7 +673,14 @@ async function boot() {
   map.on('mouseleave', INTERACTIVE, () => { map.getCanvas().style.cursor = ''; popup.remove(); });
   map.on('click', (e) => {
     const feats = map.queryRenderedFeatures(e.point, { layers: INTERACTIVE.filter((l) => map.getLayoutProperty(l, 'visibility') !== 'none') });
-    if (!feats.length) return;
+    if (!feats.length) {
+      // Com a ondulação ligada, tocar em qualquer ponto do mar abre o estado do mar nesse ponto
+      if (state.on.has('ondulacao') && state.waves) {
+        const ev = waveEventAt(e.lngLat.lat, e.lngLat.lng);
+        if (ev) select(ev, { fly: false });
+      }
+      return;
+    }
     // Preferir eventos reais aos vulcões de contexto e ao campo de temperatura
     const rank = (f) => (f.layer.id === 'calor-field' ? 3 : f.layer.id === 'holo' ? 2 : 0);
     const f = feats.sort((a, b) => rank(a) - rank(b))[0];

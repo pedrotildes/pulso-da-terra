@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Descarrega do modelo GFS da NOAA (grelha global de 1°) o vento a 10 m, a pressão ao nível do mar
-e a precipitação, e grava-os de forma compacta em data/meteo/gfs.json.
+e a precipitação, e grava-os de forma compacta em data/meteo/gfs.json. Do modelo de ondas GFS-Wave
+(WaveWatch III, 0,25°) guarda a altura, a direção e o período das ondas em data/meteo/waves.json (grelha de 0,5°).
 
 Uso:  .venv/bin/python tools/update_weather.py      (precisa de pygrib e numpy)
 
@@ -63,6 +64,56 @@ def latest_grib(now):
     raise SystemExit("Nenhuma corrida GFS recente disponível.")
 
 
+WAVE_OUT = os.path.join(ROOT, "data", "meteo", "waves.json")
+WAVE_FILTER = ("https://nomads.ncep.noaa.gov/cgi-bin/filter_gfswave.pl?file=gfswave.t{cc:02d}z.global.0p25.f{fh:03d}.grib2"
+               "&var_HTSGW=on&var_DIRPW=on&var_PERPW=on&lev_surface=on&dir=%2Fgfs.{day}%2F{cc:02d}%2Fwave%2Fgridded")
+
+
+def update_waves(run, fh):
+    """Ondas: altura significativa (m), direção de onde vêm (°) e período (s), reamostradas a 0,5°."""
+    raw = fetch(WAVE_FILTER.format(cc=run.hour, fh=fh, day=run.strftime("%Y%m%d")))
+    if raw[:4] != b"GRIB":
+        print("  ondas: ficheiro GFS-Wave indisponível para esta corrida", file=sys.stderr)
+        return
+    tmp = WAVE_OUT + ".grb2"
+    with open(tmp, "wb") as f:
+        f.write(raw)
+    fields = {}
+    with pygrib.open(tmp) as grbs:
+        for g in grbs:
+            name = {"swh": "h", "htsgw": "h", "dirpw": "d", "perpw": "t"}.get(g.shortName.lower())
+            if name and name not in fields:
+                vals = np.ma.filled(np.ma.asarray(g.values, dtype=np.float64), np.nan)
+                lats = g.latlons()[0][:, 0]
+                if lats[0] < lats[-1]:
+                    vals = vals[::-1]
+                vals = vals[::2, ::2]  # 0,25° → 0,5°
+                fields[name] = np.roll(vals, vals.shape[1] // 2, axis=1)  # longitudes −180 … 179,5
+    os.remove(tmp)
+    if set(fields) != {"h", "d", "t"}:
+        print(f"  ondas: faltam campos {set('hdt') - set(fields)}", file=sys.stderr)
+        return
+    sea = np.isfinite(fields["h"])
+    h = np.where(sea, np.clip(np.round(fields["h"] * 10), 0, 254), 255).astype(np.uint8)  # 255 = terra
+    d = np.where(sea, np.round(np.nan_to_num(fields["d"]) / 360 * 256) % 256, 0).astype(np.uint8)
+    t = np.where(sea, np.clip(np.round(np.nan_to_num(fields["t"]) * 4), 0, 254), 0).astype(np.uint8)
+    ny, nx = h.shape
+    out = {
+        "source": "NOAA GFS-Wave / WaveWatch III, 0,5° (domínio público)",
+        "run": run.strftime("%Y-%m-%dT%H:00Z"),
+        "valid": (run + dt.timedelta(hours=fh)).strftime("%Y-%m-%dT%H:00Z"),
+        "nx": nx, "ny": ny, "lon0": -180, "lat0": 90, "d": 0.5,
+        # h: metros × 10 (255 = terra) · dir: graus × 256/360 (de onde vêm) · t: segundos × 4
+        "h": b64(h), "dir": b64(d), "t": b64(t),
+    }
+    tmp_json = WAVE_OUT + ".tmp"
+    with open(tmp_json, "w") as f:
+        json.dump(out, f, separators=(",", ":"))
+    os.replace(tmp_json, WAVE_OUT)
+    print(f"Ondas {out['run']} +{fh} h → {WAVE_OUT} ({os.path.getsize(WAVE_OUT) // 1024} KB) · "
+          f"altura máx. {np.nanmax(fields['h']):.1f} m")
+
+
 def b64(arr):
     return base64.b64encode(arr.tobytes()).decode("ascii")
 
@@ -111,6 +162,10 @@ def main():
     p = fields["p"] / 100
     print(f"GFS {out['run']} +{fh} h (válido {out['valid']}) → {OUT} ({os.path.getsize(OUT) // 1024} KB) · "
           f"pressão {p.min():.0f}–{p.max():.0f} hPa · vento máx. {np.hypot(fields['u'], fields['v']).max() * 3.6:.0f} km/h")
+    try:
+        update_waves(run, fh)
+    except Exception as e:  # noqa: BLE001 — as ondas não podem impedir o vento/pressão
+        print("  ondas: erro", str(e)[:120], file=sys.stderr)
 
 
 if __name__ == "__main__":

@@ -25,8 +25,8 @@ python3 -m venv .venv && .venv/bin/pip install pygrib numpy
 .venv/bin/python tools/update_weather.py
 ```
 
-O programa descarrega ~300 KB do modelo GFS (vento a 10 m, pressão e chuva prevista, grelha de 1°) e grava
-`data/meteo/gfs.json`. Sem este ficheiro a app usa uma grelha grosseira da Open-Meteo. Requer ligação à Internet (os dados vêm em direto das fontes).
+O programa descarrega do modelo GFS o vento a 10 m, a pressão e a chuva prevista (grelha de 1°, `data/meteo/gfs.json`)
+e do modelo de ondas GFS-Wave a altura, o período e a direção das ondas (grelha de 0,5°, `data/meteo/waves.json`). Sem este ficheiro a app usa uma grelha grosseira da Open-Meteo. Requer ligação à Internet (os dados vêm em direto das fontes).
 
 Para pôr online basta copiar a pasta para qualquer alojamento de sites estáticos (GitHub Pages, Netlify,
 Cloudflare Pages…). Não há chaves de API nem servidor próprio.
@@ -43,6 +43,7 @@ Cloudflare Pages…). Não há chaves de API nem servidor próprio.
 | **Captura** — esconde a interface e exporta PNG (1:1, 4:5, 9:16, 16:9) com título, legenda, créditos e assinatura opcional — para redes sociais | `js/ui/capture.js` |
 | **Histórico sísmico** — ao clicar num sismo: os maiores desde 1900 num raio de 300 km (marcados no mapa), «o mais forte desde…» e quantos sismos M ≥ 5 há por ano | `js/data/usgs.js`, `js/ui/panel.js` |
 | **Pressão** — isóbaras de 4 em 4 hPa a partir do modelo GFS da NOAA, centros A/B clicáveis (anticiclone/depressão com explicação) | `js/lib/contour.js`, `js/lib/isolines.js` |
+| **Ondulação** — cores da altura das ondas e linhas tracejadas a mostrar para onde viajam; tocar no mar abre o estado do mar nesse ponto | `js/data/waves.js`, `js/ui/wavefield.js` |
 | **Vento** — três modos: **linhas de corrente** regularmente espaçadas (com setas de sentido) sobre um **campo de cores da velocidade**, partículas animadas brancas sobre o mesmo campo (estilo Windy), ou setas cuja densidade se adapta ao zoom | `js/lib/streamlines.js`, `js/ui/windfield.js`, `js/ui/windparticles.js`, `js/lib/windarrows.js` |
 | **Chuva** — satélite (NASA GPM IMERG, últimas 3 h disponíveis, animado) ou radar (RainViewer, última hora, animado), ambos repintados na mesma escala de tons frios (verde → azul → violeta; neve a branco) | `js/ui/radar.js`, `js/ui/raincolors.js` |
 | **Temperatura do mar** — imagem de satélite da NASA e a linha dos 26,5 °C (mínimo para nascer um ciclone), ou as **anomalias** face ao normal | `js/ui/layers.js` |
@@ -60,7 +61,7 @@ Cloudflare Pages…). Não há chaves de API nem servidor próprio.
 | Secas | GDACS / Observatório Global de Secas (Copernicus) |
 | Calor e frio | Open-Meteo (previsão) × normais 1991–2020 da NASA POWER |
 | Qualidade do ar (135 cidades) | Open-Meteo / Copernicus CAMS (índice europeu EAQI) |
-| Ondulação | Open-Meteo Marine |
+| Ondulação | NOAA GFS-Wave / WaveWatch III, 0,5° (domínio público), via `tools/update_weather.py` |
 | Pressão, vento e chuva prevista | NOAA GFS 1° (domínio público), via `tools/update_weather.py` |
 | Chuva observada | NASA GPM IMERG (GIBS) · radar RainViewer |
 | Temperatura do mar e anomalias | NASA GHRSST MUR / MUR25 (GIBS) · Open-Meteo Marine |

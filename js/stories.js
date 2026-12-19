@@ -90,7 +90,7 @@ export const STORIES = [
       { title: 'As depressões do Atlântico Norte', view: { center: [-25, 55], zoom: 3 }, layers: [], ctx: { pressao: true, chuva: 'sat' },
         text: 'Mais a norte, perto da Islândia, formam-se depressões onde o ar polar encontra ar mais ameno. Rodam ao contrário dos ponteiros do relógio e trazem [[frente fria|frentes]], chuva e vento — repara nas faixas de chuva vistas por satélite, enroladas à volta delas.' },
       { title: 'Vento e ondas', view: { center: [-16, 42], zoom: 3.6 }, layers: ['ondulacao'], ctx: { vento: 'anim' },
-        text: 'Onde as isóbaras estão apertadas, o vento é forte. E o vento forte, a soprar muito tempo sobre muito mar (o [[fetch]]), cria ondas grandes — vê as setas da ondulação a caminho da costa.' },
+        text: 'Onde as isóbaras estão apertadas, o vento é forte. E o vento forte, a soprar muito tempo sobre muito mar (o [[fetch]]), cria ondas grandes — as cores mostram a altura das ondas e o tracejado o caminho que fazem até à costa.' },
       { title: 'Chuva agora e avisos', view: { center: [-8.5, 39.5], zoom: 5.6 }, layers: [], ctx: { chuva: 'radar' },
         text: 'Este é o radar de precipitação das últimas horas, a cada 10 minutos: vês a chuva a avançar sobre o país. Carrega em «📍 Perto de mim» para ver os avisos do IPMA para a tua zona — no inverno, muitos são de vento, chuva e agitação marítima trazidos por estas depressões.' },
     ],
@@ -108,7 +108,7 @@ export const STORIES = [
       { title: 'O canhão junta a energia', view: { center: [-9.08, 39.61], zoom: 9 }, layers: ['ondulacao'],
         text: 'Sobre o canhão a água é muito funda e as ondas andam mais depressa; dos lados é menos funda, elas abrandam e dobram. As duas partes voltam a juntar-se em frente à Praia do Norte e somam-se — e assim nascem ondas com mais de 20 metros.' },
       { title: 'Período longo, mais energia', view: { center: [-14, 40], zoom: 4.5 }, layers: ['ondulacao'],
-        text: 'As ondas vindas de tempestades distantes têm [[período da onda|períodos]] longos (15 a 20 segundos) e transportam muita energia. Clica numa seta ao largo de Portugal para ver a altura e o período das ondas de hoje.' },
+        text: 'As ondas vindas de tempestades distantes têm [[período da onda|períodos]] longos (15 a 20 segundos) e transportam muita energia. Toca no mar ao largo de Portugal para ver a altura e o período das ondas de hoje.' },
     ],
   },
 ];

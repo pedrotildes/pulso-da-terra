@@ -8,7 +8,7 @@ export const CATS = {
   seca: { nome: 'Secas', icon: '🏜️', color: '#d9a45b', fonte: 'GDACS (Observatório Global de Secas)' },
   calor: { nome: 'Calor e frio', icon: '🌡️', color: '#ff4d6d', fonte: 'Open-Meteo · normais NASA POWER', now: true },
   ar: { nome: 'Qualidade do ar', icon: '🌫️', color: '#a3e635', fonte: 'Open-Meteo (CAMS / Copernicus)', now: true },
-  ondulacao: { nome: 'Ondulação', icon: '〰️', color: '#38bdf8', fonte: 'Open-Meteo Marine', now: true },
+  ondulacao: { nome: 'Ondulação', icon: '〰️', color: '#38bdf8', fonte: 'NOAA GFS-Wave (WaveWatch III)', now: true },
   // Não aparece na lista de fenómenos: centros de pressão da camada de contexto "Pressão e vento".
   pressao: { nome: 'Pressão atmosférica', icon: '🌬️', color: '#93c5fd', fonte: 'Open-Meteo (modelos meteorológicos)' },
 };
@@ -45,4 +45,4 @@ export const URLS = {
 };
 
 export const CREDITS =
-  'Dados: USGS · NASA EONET/FIRMS/GIBS/POWER/GPM/GHRSST · NOAA GFS · GDACS · Open-Meteo/Copernicus · RainViewer · IPMA · Smithsonian GVP · PB2002 (Bird 2003) · © OpenStreetMap (OpenFreeMap)';
+  'Dados: USGS · NASA EONET/FIRMS/GIBS/POWER/GPM/GHRSST · NOAA GFS/GFS-Wave · GDACS · Open-Meteo/Copernicus · RainViewer · IPMA · Smithsonian GVP · PB2002 (Bird 2003) · © OpenStreetMap (OpenFreeMap)';

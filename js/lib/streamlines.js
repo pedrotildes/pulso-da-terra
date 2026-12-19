@@ -17,7 +17,7 @@ function rng(seed) {
  * @param opts  sepPx: distância entre linhas (px); maxSteps por sentido; chunk: pontos por troço
  * @returns GeoJSON FeatureCollection de LineStrings (troços) com ws (km/h) e arrow (troço com seta)
  */
-export function streamlines(grid, { zoom, west = -180, east = 180, south = -78, north = 78 }, { sepPx = 22, maxSteps = 70, chunk = 7 } = {}) {
+export function streamlines(grid, { zoom, west = -180, east = 180, south = -78, north = 78 }, { sepPx = 22, maxSteps = 70, chunk = 7, minSpeed = 0.3, scale = 3.6 } = {}) {
   const dsep = Math.max(0.3, sepPx * degPerPx(zoom)); // separação entre linhas (graus)
   const dtest = dsep * 0.5; // distância mínima ao crescer uma linha
   const step = dsep * 0.28; // passo de integração
@@ -58,7 +58,7 @@ export function streamlines(grid, { zoom, west = -180, east = 180, south = -78, 
   const dir = (lat, lon) => {
     const [u, v] = grid.wind(lat, lon);
     const s = Math.hypot(u, v);
-    return s < 0.3 ? null : [u / s, v / s, s];
+    return s >= minSpeed ? [u / s, v / s, s] : null; // NaN (terra) também pára a linha
   };
   // Passo de Runge-Kutta de 2.ª ordem, para a frente (sign = 1) ou para trás (−1)
   const advance = (lat, lon, sign) => {
@@ -116,7 +116,7 @@ export function streamlines(grid, { zoom, west = -180, east = 180, south = -78, 
     let n = 0;
     const flush = () => {
       if (part.length < 2) return;
-      const ws = (part.reduce((s, p) => s + p[2], 0) / part.length) * 3.6;
+      const ws = (part.reduce((s, p) => s + p[2], 0) / part.length) * scale;
       feats.push({
         type: 'Feature',
         properties: { ws, arrow: n++ % 2 === 1 },

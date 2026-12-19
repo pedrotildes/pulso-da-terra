@@ -2,6 +2,7 @@ import { BOUNDARY } from '../explain/tectonics.js';
 import { EAQI_LEVELS } from '../lib/aqi.js';
 import { RAIN_RAMP, SNOW_RAMP, rampCSS } from './raincolors.js';
 import { WIND_RAMP } from './windfield.js';
+import { WAVE_RAMP } from './wavefield.js';
 
 const row = (items) => `<div class="lg-row">${items.map(([c, t]) => `<i style="background:${c}"></i>${t}`).join(' ')}</div>`;
 
@@ -43,8 +44,8 @@ export function renderLegend(el, { on, plates, ctx = {}, mode = {}, rainTime = n
   }
   if (on.has('ar')) parts.push(`<div class="lg"><b>🌫️ Índice europeu de qualidade do ar</b>${row(EAQI_LEVELS.map((l) => [l.color, l.label]))}</div>`);
   if (on.has('ondulacao')) {
-    parts.push(`<div class="lg"><b>〰️ Altura das ondas</b><div class="lg-bar" style="background:linear-gradient(90deg,#8ee3ff,#38bdf8,#6366f1,#c026d3,#f43f5e)"></div>
-      <div class="lg-ends"><span>0 m</span><span>3</span><span>6</span><span>9 m</span></div><div>Setas = para onde vão as ondas</div></div>`);
+    parts.push(`<div class="lg"><b>〰️ Altura das ondas</b><div class="lg-bar" style="background:${rampCSS(WAVE_RAMP)}"></div>
+      <div class="lg-ends"><span>&lt;1 m</span><span>3</span><span>6</span><span>11 m</span></div><div>Tracejado = para onde viajam as ondas · toca no mar para saber mais</div></div>`);
   }
   if (on.has('incendio')) parts.push('<div class="lg"><b>🔥 Incêndios</b>Pontos laranja: focos de calor vistos por satélite (VIIRS) · 🔥 = incêndios reportados</div>');
   el.innerHTML = parts.join('');

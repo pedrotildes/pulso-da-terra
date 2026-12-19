@@ -5,6 +5,7 @@ tools/.power_cache*.json
 node_modules/
 # gerado pela GitHub Action / pelo servidor local
 data/meteo/gfs.json
+data/meteo/waves.json
 data/meteo/*.tmp
 data/meteo/*.grb2
 _site/
