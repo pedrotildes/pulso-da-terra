@@ -1,0 +1,45 @@
+import { BOUNDARY } from '../explain/tectonics.js';
+import { EAQI_LEVELS } from '../lib/aqi.js';
+
+const row = (items) => `<div class="lg-row">${items.map(([c, t]) => `<i style="background:${c}"></i>${t}`).join(' ')}</div>`;
+
+const fmtUTC = (t) => new Date(t).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' });
+
+export function renderLegend(el, { on, plates, ctx = {}, mode = {}, rainTime = null, rainDaily = false, meteo = null }) {
+  const parts = [];
+  const gfs = meteo && !meteo.coarse ? ` · NOAA GFS, ${new Date(meteo.valid).toLocaleString('pt-PT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '';
+  if (ctx.pressao) {
+    parts.push(`<div class="lg"><b>〽️ Pressão ao nível do mar</b>Linhas = isóbaras (de 4 em 4 hPa)<br><span style="color:#60a5fa;font-weight:700">A</span> anticiclone · <span style="color:#f87171;font-weight:700">B</span> depressão${gfs ? `<div>${gfs.slice(3)}</div>` : ''}</div>`);
+  }
+  if (ctx.vento) {
+    parts.push(`<div class="lg"><b>🌬️ Vento a 10 m</b>${mode.vento === 'setas' ? 'Setas = para onde sopra' : 'Partículas a seguir o vento'}<div class="lg-bar" style="background:linear-gradient(90deg,#e0f2fe,#8be9fd,#facc15,#fb923c,#ef4444,#d946ef)"></div><div class="lg-ends"><span>0</span><span>40</span><span>90+ km/h</span></div></div>`);
+  }
+  if (ctx.chuva) {
+    parts.push(mode.chuva === 'radar'
+      ? `<div class="lg"><b>🌧️ Radar de chuva</b>Últimos ~80 min, a cada 10 min${rainTime ? ` · <b style="display:inline;color:#8be9fd">${fmtUTC(rainTime)}</b>` : ''}<div class="lg-bar" style="background:linear-gradient(90deg,#9ecae1,#3182bd,#31a354,#fec44f,#e6550d,#a50f15)"></div><div class="lg-ends"><span>fraca</span><span>forte</span></div><div>Só onde há radares — aproxima o mapa para o ver · RainViewer</div></div>`
+      : `<div class="lg"><b>🌧️ Chuva por satélite</b>${rainDaily ? 'Média do último dia disponível' : `NASA GPM IMERG, de meia em meia hora${rainTime ? ` · <b style="display:inline;color:#8be9fd">${new Date(rainTime).toLocaleString('pt-PT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</b>` : ''}`}<div class="lg-bar" style="background:linear-gradient(90deg,#00991a,#4ec300,#e6ec00,#ff8117,#ff1313,#b50000)"></div><div class="lg-ends"><span>chuva fraca</span><span>muito forte</span></div><div class="lg-bar" style="background:linear-gradient(90deg,#98f4f4,#6fbde2,#4f7ac7,#633ee5,#7a0ac1)"></div><div class="lg-ends"><span>neve fraca</span><span>forte</span></div><div>Os satélites demoram algumas horas a publicar os dados.</div></div>`);
+  }
+  if (ctx.sst) {
+    parts.push(mode.sst === 'anom'
+      ? '<div class="lg"><b>🐠 Anomalia da temperatura do mar</b><div class="lg-bar" style="background:linear-gradient(90deg,#9600ca,#2264f1,#00e3ff,#60ff9e,#bfd0b6,#eded98,#ffd025,#ff9100,#ff2100,#e60067,#9a002c)"></div><div class="lg-ends"><span>−3 °C</span><span>normal</span><span>+3 °C</span></div><div>Diferença face à média de vários anos (NASA GHRSST). Uma faixa quente no Pacífico equatorial é sinal de El Niño.</div></div>'
+      : '<div class="lg"><b>🐠 Temperatura do mar</b><div class="lg-bar" style="background:linear-gradient(90deg,#2b1b7a,#1f6fd1,#23c4c4,#9fe05b,#f4d03f,#f08a24,#c2185b)"></div><div class="lg-ends"><span>frio</span><span>quente</span></div><div><span style="color:#ff2e63;font-weight:700">━</span> 26,5 °C: mínimo para nascer um ciclone tropical</div></div>');
+  }
+  if (on.has('sismo')) {
+    parts.push(`<div class="lg"><b>🫨 Sismos — profundidade</b>${row([['#ffe08a', '0–35 km'], ['#ff6b6b', '70'], ['#c04cfd', '300'], ['#6d6bff', '650+']])}
+      <div style="margin-top:4px">Tamanho = magnitude · mais brilhante = mais recente</div></div>`);
+  }
+  if (plates) {
+    parts.push(`<div class="lg"><b>🧩 Fronteiras de placas</b>${row([[BOUNDARY.SUB.color, 'convergente'], [BOUNDARY.OSR.color, 'divergente'], [BOUNDARY.OTF.color, 'transformante']])}</div>`);
+  }
+  if (on.has('calor')) {
+    parts.push(`<div class="lg"><b>🌡️ Temperatura face ao normal</b><div class="lg-bar" style="background:linear-gradient(90deg,#3346ff,#a9d4ff,transparent,#ffc2a8,#ff6b4a,#d7193f)"></div>
+      <div class="lg-ends"><span>−10 °C</span><span>0</span><span>+10 °C</span></div><div>🥵/🥶 = vaga de calor / frio</div></div>`);
+  }
+  if (on.has('ar')) parts.push(`<div class="lg"><b>🌫️ Índice europeu de qualidade do ar</b>${row(EAQI_LEVELS.map((l) => [l.color, l.label]))}</div>`);
+  if (on.has('ondulacao')) {
+    parts.push(`<div class="lg"><b>〰️ Altura das ondas</b><div class="lg-bar" style="background:linear-gradient(90deg,#8ee3ff,#38bdf8,#6366f1,#c026d3,#f43f5e)"></div>
+      <div class="lg-ends"><span>0 m</span><span>3</span><span>6</span><span>9 m</span></div><div>Setas = para onde vão as ondas</div></div>`);
+  }
+  if (on.has('incendio')) parts.push('<div class="lg"><b>🔥 Incêndios</b>Pontos laranja: focos de calor vistos por satélite (VIIRS) · 🔥 = incêndios reportados</div>');
+  el.innerHTML = parts.join('');
+}

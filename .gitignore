@@ -1,0 +1,10 @@
+tools/.power_cache*.json
+.DS_Store
+.venv/
+.claude/
+node_modules/
+# gerado pela GitHub Action / pelo servidor local
+data/meteo/gfs.json
+data/meteo/*.tmp
+data/meteo/*.grb2
+_site/

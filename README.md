@@ -1,0 +1,120 @@
+# 🌍 Pulso da Terra — Fenómenos naturais em tempo real
+
+Mapa-mundo interativo (globo 3D) e educativo que junta dados públicos e gratuitos sobre sismos, vulcões,
+tempestades, incêndios, cheias, secas, calor e frio, qualidade do ar e ondulação — e explica, em linguagem
+simples, **porque é que cada fenómeno acontece naquele lugar**.
+
+**Online:** <https://pedrotildes.github.io/pulso-da-terra/>
+
+## Como abrir
+
+A app é HTML + JavaScript sem instalação nem compilação. Precisa só de um servidor local
+(os módulos JavaScript não abrem diretamente com `file://`):
+
+```bash
+python3 tools/serve.py 8000
+```
+
+Depois abre <http://localhost:8000> no browser. O `tools/serve.py` é como o `python3 -m http.server`, mas sem cache e
+atualiza sozinho o vento/pressão da NOAA de 3 em 3 horas.
+
+### Vento e pressão (NOAA GFS) — instalar uma vez
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install pygrib numpy
+.venv/bin/python tools/update_weather.py
+```
+
+O programa descarrega ~300 KB do modelo GFS (vento a 10 m, pressão e chuva prevista, grelha de 1°) e grava
+`data/meteo/gfs.json`. Sem este ficheiro a app usa uma grelha grosseira da Open-Meteo. Requer ligação à Internet (os dados vêm em direto das fontes).
+
+Para pôr online basta copiar a pasta para qualquer alojamento de sites estáticos (GitHub Pages, Netlify,
+Cloudflare Pages…). Não há chaves de API nem servidor próprio.
+
+## O que faz
+
+| Funcionalidade | Onde |
+|---|---|
+| **Porquê aqui?** — ao clicar num evento, explica a geografia (fronteira de placas, tipo de falha, profundidade, ponto quente, Coriolis, estação seca, anticiclones…) e liga as placas tectónicas sozinho nos sismos e vulcões | `js/explain/` |
+| **Glossário ilustrado** — 56 termos sublinhados nos textos abrem cartões (vários com esquemas em SVG); lista completa no botão 📖 | `js/glossary.js` |
+| **Comparador de impacto** — energia do sismo em TNT, bombas de Hiroshima, horas de eletricidade de Portugal, comparação com 1755, Tohoku 2011 e Terceira 1980; anéis no mapa até onde foi sentido | `js/lib/impact.js`, `js/ui/panel.js` |
+| **Linha do tempo** — 24 h / 7 dias / 30 dias, com ▶ para animar réplicas e trajetórias de ciclones; os focos de incêndio por satélite mudam de dia | `js/ui/timeline.js` |
+| **Perto de mim** — usa a localização (ou um local de Portugal continental, Madeira ou Açores): sismos num raio de 300 km, avisos do IPMA, tempo, mar e qualidade do ar agora | `js/ui/nearme.js` |
+| **Captura** — esconde a interface e exporta PNG (1:1, 4:5, 9:16, 16:9) com título, legenda, créditos e assinatura opcional — para redes sociais | `js/ui/capture.js` |
+| **Histórico sísmico** — ao clicar num sismo: os maiores desde 1900 num raio de 300 km (marcados no mapa), «o mais forte desde…» e quantos sismos M ≥ 5 há por ano | `js/data/usgs.js`, `js/ui/panel.js` |
+| **Pressão** — isóbaras de 4 em 4 hPa a partir do modelo GFS da NOAA, centros A/B clicáveis (anticiclone/depressão com explicação) | `js/lib/contour.js`, `js/lib/isolines.js` |
+| **Vento** — partículas animadas (estilo Windy) ou setas cuja densidade se adapta ao zoom | `js/ui/windparticles.js`, `js/lib/windarrows.js` |
+| **Chuva** — satélite (NASA GPM IMERG, últimas 3 h disponíveis, animado) ou radar (RainViewer, últimos ~80 min, animado) | `js/ui/radar.js` |
+| **Temperatura do mar** — imagem de satélite da NASA e a linha dos 26,5 °C (mínimo para nascer um ciclone), ou as **anomalias** face ao normal | `js/ui/layers.js` |
+| **Histórias guiadas** — 6 percursos para a aula: Anel de Fogo, Açores, ciclones, queimadas em África, o tempo em Portugal, ondas da Nazaré | `js/stories.js`, `js/ui/story.js` |
+| **Links partilháveis** — o endereço guarda a vista, as camadas, o evento aberto ou o passo da história («🔗 Copiar link») | `js/ui/share.js` |
+| **Hoje no planeta** — resumo das últimas 24 h com curiosidade do dia; copia o texto ou descarrega imagem 1080×1350 | `js/ui/today.js` |
+
+## Fontes de dados (todas gratuitas, sem chave)
+
+| Fenómeno | Fonte |
+|---|---|
+| Sismos (M ≥ 2,5, atualiza a cada 5 min) e histórico desde 1900 | USGS Earthquake Hazards Program |
+| Tempestades, vulcões, incêndios, cheias | NASA EONET · GDACS (ONU / Comissão Europeia) |
+| Focos de incêndio por satélite | NASA FIRMS (VIIRS NOAA-20) via NASA GIBS |
+| Secas | GDACS / Observatório Global de Secas (Copernicus) |
+| Calor e frio | Open-Meteo (previsão) × normais 1991–2020 da NASA POWER |
+| Qualidade do ar (135 cidades) | Open-Meteo / Copernicus CAMS (índice europeu EAQI) |
+| Ondulação | Open-Meteo Marine |
+| Pressão, vento e chuva prevista | NOAA GFS 1° (domínio público), via `tools/update_weather.py` |
+| Chuva observada | NASA GPM IMERG (GIBS) · radar RainViewer |
+| Temperatura do mar e anomalias | NASA GHRSST MUR / MUR25 (GIBS) · Open-Meteo Marine |
+| Avisos em Portugal | IPMA |
+| Placas tectónicas | PB2002 (Bird, 2003) |
+| Vulcões do Holocénico | Smithsonian Global Volcanism Program |
+| Mapa | NASA Blue Marble · nomes © OpenStreetMap (OpenFreeMap) · MapLibre GL |
+
+**Critério de vaga de calor/frio (simplificado, didático):** 3 ou mais dias seguidos com a temperatura média
+diária pelo menos 5 °C acima/abaixo da normal 1991–2020 desse local e altura do ano.
+
+## Estrutura
+
+```
+index.html, css/app.css      interface
+js/main.js                   liga tudo (estado, carregamento, seleção)
+js/config.js                 camadas, cores, URLs das fontes
+js/data/                     adaptadores de cada fonte → formato comum "Evento"
+js/explain/                  motor de explicações "Porquê aqui?" + regiões emblemáticas
+js/lib/                      geografia, energia sísmica, tempo, qualidade do ar, deteção de vagas
+js/ui/                       mapa, camadas, painel, linha do tempo, perto de mim, captura, legenda
+data/                        dados de referência pré-processados (placas, vulcões, grelha climática, cidades)
+tools/build_static_data.py   regenera data/ a partir das fontes
+js/stories.js                textos das histórias guiadas (fáceis de editar ou acrescentar)
+tests/                       testes (node --test), com amostras reais das APIs em tests/fixtures
+```
+
+## Testes
+
+```bash
+npm test
+```
+
+## Regenerar os dados de referência
+
+```bash
+python3 tools/build_static_data.py all
+```
+
+(A grelha climática faz ~400 pedidos à NASA POWER e demora alguns minutos.)
+
+## Antes de pôr online
+
+- **Publicação:** a GitHub Action `.github/workflows/pages.yml` corre os testes, descarrega os dados da NOAA e publica
+  o site a cada envio para `main` e 4 vezes por dia. O GitHub desliga as tarefas agendadas de repositórios públicos sem
+  atividade durante 60 dias — se o vento deixar de atualizar, basta fazer um envio ou reativar a Action no separador Actions.
+- **Radar RainViewer:** gratuito só para uso pessoal e educativo, com o crédito «Weather data by RainViewer».
+- **Licença da Open-Meteo:** a API gratuita é só para uso não comercial. Calor e frio, qualidade do ar, ondulação,
+  pressão e vento e «agora no local» usam-na. Para uso comercial é preciso um plano pago (ou retirar essas camadas).
+- **Turmas inteiras na mesma rede:** a Open-Meteo limita os pedidos por endereço IP (cerca de 10 000 por dia e 600 por
+  minuto). Uma escola inteira atrás do mesmo IP pode chegar ao limite se toda a gente ligar as camadas pesadas ao mesmo
+  tempo. Solução, se for preciso: pré-calcular essas grelhas de hora a hora (por exemplo com uma GitHub Action) e servi-las
+  como ficheiros estáticos.
+
+---
+As explicações são simplificações para fins educativos. Para avisos e decisões de segurança, consulta sempre
+as autoridades oficiais (Proteção Civil, IPMA).

@@ -1,0 +1,67 @@
+# Publica o Pulso da Terra no GitHub Pages.
+# Corre a cada envio para «main», 4 vezes por dia (para atualizar o vento/pressão da NOAA)
+# e quando se carrega em «Run workflow» no separador Actions.
+name: Publicar no GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # O GFS corre às 00, 06, 12 e 18 UTC e fica disponível cerca de 4–5 h depois.
+    - cron: '15 5,11,17,23 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Testes
+        run: node --test tests/*.test.mjs
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Dados da NOAA (vento, pressão e chuva prevista)
+        # Se a NOAA falhar, o site publica-se na mesma (a app usa a Open-Meteo como recurso).
+        continue-on-error: true
+        run: |
+          pip install --quiet pygrib numpy
+          python tools/update_weather.py
+
+      - name: Preparar o site
+        run: |
+          mkdir _site
+          cp -r index.html css js data _site/
+          touch _site/.nojekyll
+
+      - uses: actions/configure-pages@v6
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

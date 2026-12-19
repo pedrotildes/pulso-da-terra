@@ -1,0 +1,735 @@
+/* global maplibregl */
+import { CATS, CAT_ORDER, DEFAULT_ON, CREDITS } from './config.js';
+import { loadQuakes, loadQuakeHistory, summarizeHistory } from './data/usgs.js';
+import { loadEonet } from './data/eonet.js';
+import { loadGdacs } from './data/gdacs.js';
+import { loadWaves, loadAir, loadHeat, loadPointNow, nearestCity, loadPressure } from './data/openmeteo.js';
+import { buildPressure, buildPressureFromGrid, buildIsotherm, pressurePoints, PRESSURE_GRID } from './lib/isolines.js';
+import { loadGFS, gridFromSamples } from './data/gfs.js';
+import { windArrows } from './lib/windarrows.js';
+import { WindParticles } from './ui/windparticles.js';
+import { RasterLoop, radarFrames, imergFrames } from './ui/radar.js';
+import { loadIpmaWarnings } from './data/ipma.js';
+import { fetchJSON } from './data/fetch.js';
+import { loadStatic, volcanoesGeoJSON } from './data/static.js';
+import { explain } from './explain/index.js';
+import { inWindow, timeAgo, fmtDate, DAY } from './lib/time.js';
+import { haversineKm } from './lib/geo.js';
+import { createMap, startSpin } from './ui/map.js';
+import {
+  setupLayers, setVisible, setPlatesVisible, setCategoryData, setFireDays, setSelection, setFeltRings, setArea,
+  setNearCircle, StormMarkers, PulseMarkers, INTERACTIVE, onNearSide, setHistory, setContextVisible, setPressureData, setIsotherm, setWindArrows,
+} from './ui/layers.js';
+import { renderSidebar, updateSidebar } from './ui/sidebar.js';
+import { renderEventPanel, nowHTML, renderNearPanel, historyHTML } from './ui/panel.js';
+import { Timeline } from './ui/timeline.js';
+import { initGlossary, glossaryDrawerHTML, wireGlossarySearch, hideTerm } from './ui/glossary-ui.js';
+import { locate, inPortugal, PRESETS, presetChooserHTML } from './ui/nearme.js';
+import { initCapture } from './ui/capture.js';
+import { renderLegend } from './ui/legend.js';
+import { StoryPlayer, storiesDrawerHTML } from './ui/story.js';
+import { readHash, buildHash, writeHash, copyLink } from './ui/share.js';
+import { buildToday, todayHTML, todayText, todayPNG } from './ui/today.js';
+
+const $ = (id) => document.getElementById(id);
+const NEAR_KM = 300;
+
+const state = {
+  events: Object.fromEntries(CAT_ORDER.map((c) => [c, []])),
+  status: Object.fromEntries(CAT_ORDER.map((c) => [c, 'idle'])),
+  on: new Set(DEFAULT_ON),
+  plates: false,
+  platesAuto: false,
+  start: Date.now() - 7 * DAY,
+  cursor: Date.now(),
+  selected: null,
+  ringsOn: true,
+  ctx: { pressao: false, vento: false, chuva: false, sst: false },
+  ctxMode: { vento: 'anim', chuva: 'sat', sst: 'temp' },
+  meteo: null,
+  rainTime: null,
+  rainSatDaily: false, // recurso: média diária se a animação por satélite falhar
+  static: null,
+  byId: new Map(),
+};
+
+let map, timeline, storms, pulses, stopSpin, capture, player, particles, radar, satRain;
+const DEFAULT_MODE = { vento: 'anim', chuva: 'sat', sst: 'temp' };
+let hashReady = false;
+let touched = false; // só escreve o #... depois de o utilizador mexer em algo (não durante a rotação inicial)
+const bootLoads = {};
+
+function loader(msg, done = false) {
+  const el = $('loader');
+  if (!el) return;
+  if (msg) $('loader-msg').textContent = msg;
+  if (done) { el.classList.add('done'); setTimeout(() => el.remove(), 700); }
+}
+
+function toast(msg, ms = 4500) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => { t.hidden = true; }, ms);
+}
+
+// ───────────── Dados ─────────────
+function putEvents(cat, list, sourceTag) {
+  const keep = sourceTag ? state.events[cat].filter((e) => !e.id.startsWith(sourceTag)) : [];
+  state.events[cat] = [...keep, ...list];
+  for (const e of list) state.byId.set(e.id, e);
+}
+
+async function loadSet(cats, fn, tag) {
+  cats.forEach((c) => { if (state.status[c] !== 'ok') state.status[c] = 'loading'; });
+  refreshSidebar();
+  try {
+    const evs = await fn();
+    for (const c of cats) {
+      putEvents(c, evs.filter((e) => e.cat === c), tag);
+      state.status[c] = 'ok';
+    }
+  } catch (err) {
+    console.warn(err);
+    for (const c of cats) if (state.status[c] !== 'ok') state.status[c] = state.events[c].length ? 'ok' : 'error';
+    toast(`⚠️ ${err.message}. As outras camadas continuam a funcionar.`);
+  }
+  render();
+}
+
+const loaders = {
+  sismo: () => loadSet(['sismo'], () => loadQuakes('month'), 'us-'),
+  eonet: () => loadSet(['vulcao', 'tempestade', 'incendio', 'cheia', 'seca'], () => loadEonet(30), 'eo-'),
+  gdacs: () => loadSet(['vulcao', 'incendio', 'cheia', 'seca'], () => loadGdacs(30), 'gd-'),
+  calor: () => loadSet(['calor'], () => loadHeat(state.static.grid.land, state.static.cities), 'ht-'),
+  ar: () => loadSet(['ar'], () => loadAir(state.static.cities), 'aq-'),
+  ondulacao: () => loadSet(['ondulacao'], () => loadWaves(state.static.grid.ocean), 'wv-'),
+};
+const lazyLoaded = new Map();
+function ensureLoaded(cat) {
+  if (!['calor', 'ar', 'ondulacao'].includes(cat)) return Promise.resolve();
+  if (!lazyLoaded.has(cat)) lazyLoaded.set(cat, loaders[cat]());
+  return lazyLoaded.get(cat);
+}
+
+// Camadas de contexto: pressão e vento; temperatura do mar
+const ctxLoaded = new Map();
+// Campo meteorológico (vento, pressão, chuva): NOAA GFS 1°; se não houver ficheiro, grelha grosseira da Open-Meteo.
+let meteoPromise = null;
+function ensureMeteo() {
+  meteoPromise ??= (async () => {
+    const gfs = await loadGFS();
+    if (gfs) return { grid: gfs, samples: null };
+    const samples = await loadPressure(pressurePoints());
+    return { grid: gridFromSamples(samples, PRESSURE_GRID), samples };
+  })().then((m) => { state.meteo = m.grid; return m; }).catch((e) => { meteoPromise = null; throw e; });
+  return meteoPromise;
+}
+
+function viewForArrows() {
+  const z = map.getZoom();
+  if (z < 2.6) return { zoom: z };
+  const b = map.getBounds();
+  return { zoom: z, west: b.getWest(), east: b.getEast(), south: Math.max(-80, b.getSouth()), north: Math.min(80, b.getNorth()) };
+}
+function updateWindArrows() {
+  if (state.ctx.vento && state.ctxMode.vento === 'setas' && state.meteo) setWindArrows(map, windArrows(state.meteo, viewForArrows()));
+}
+
+const ctxLoaders = {
+  async vento() {
+    await ensureMeteo();
+    particles.setGrid(state.meteo);
+    updateWindArrows();
+  },
+  async chuva() {
+    await ensureMeteo().catch(() => null); // a chuva do modelo só serve para as explicações
+  },
+  async pressao() {
+    const { grid, samples } = await ensureMeteo();
+    const built = samples ? buildPressure(samples) : buildPressureFromGrid(grid);
+    const centers = built.centers.map((c) => ({
+      id: `pc-${c.lat}_${c.lon}`, cat: 'pressao', lat: c.lat, lon: c.lon, mag: c.value, time: Date.now(),
+      title: c.kind === 'alta' ? `Anticiclone · ${Math.round(c.value)} hPa` : `Depressão · ${Math.round(c.value)} hPa`,
+      source: grid.meta.coarse ? 'Open-Meteo (modelos meteorológicos)' : `NOAA GFS · ${grid.meta.valid?.slice(11, 16)} UTC`, extra: { kind: c.kind },
+    }));
+    centers.forEach((e) => state.byId.set(e.id, e));
+    setPressureData(map, built, centers);
+  },
+  async sst() {
+    await ensureLoaded('ondulacao');
+    const pts = state.events.ondulacao.filter((e) => e.extra?.sst != null).map((e) => ({ lat: e.lat, lon: e.lon, sst: e.extra.sst }));
+    if (!pts.length) throw new Error('Temperatura do mar indisponível de momento');
+    setIsotherm(map, buildIsotherm(pts, 26.5));
+  },
+};
+function toggleContext(name) {
+  touched = true;
+  return setContext(name, !state.ctx[name]);
+}
+function setContext(name, on, mode) {
+  state.ctx[name] = on;
+  if (mode) state.ctxMode[name] = mode;
+  if (on) stopSpin?.();
+  if (state.ctx[name] && !ctxLoaded.has(name)) {
+    const btn = $(`toggle-${name}`);
+    btn.classList.add('loading');
+    ctxLoaded.set(name, ctxLoaders[name]()
+      .then(() => render())
+      .catch((err) => {
+        console.warn(err);
+        ctxLoaded.delete(name);
+        state.ctx[name] = false;
+        toast(`⚠️ ${err.message}. Tenta outra vez daqui a pouco.`);
+        render();
+      })
+      .finally(() => btn.classList.remove('loading')));
+  }
+  render();
+  return ctxLoaded.get(name) ?? Promise.resolve();
+}
+
+// ───────────── Ligações partilháveis (#...) ─────────────
+function syncHash() {
+  clearTimeout(syncHash.t);
+  syncHash.t = setTimeout(() => {
+    if (!hashReady || !map || !touched) return;
+    writeHash(buildHash({
+      story: player?.active ? player.story.id : null,
+      step: player?.i ?? 0,
+      eventId: state.selected?.cat ? state.selected.id : null,
+      center: map.getCenter(), zoom: map.getZoom(),
+      layers: [...state.on],
+      ctx: Object.keys(state.ctx).filter((k) => state.ctx[k]).map((k) => (state.ctxMode[k] && state.ctxMode[k] !== DEFAULT_MODE[k] ? `${k}:${state.ctxMode[k]}` : k)),
+      plates: state.plates && !state.platesAuto,
+      range: timeline.range,
+    }));
+  }, 250);
+}
+
+async function openEventById(id) {
+  if (id.startsWith('gvp-')) {
+    const vnum = +id.slice(4);
+    const row = state.static.volcanoes.rows.find((r) => r[8] === vnum);
+    if (row) select(volcanoFromFeature({ properties: { name: row[0], country: row[1], vnum }, geometry: { coordinates: [row[3], row[2]] } }));
+    return;
+  }
+  const waitFor = {
+    'us-': () => bootLoads.sismo, 'eo-': () => bootLoads.eonet, 'gd-': () => bootLoads.gdacs,
+    'ht-': () => ensureLoaded('calor'), 'aq-': () => ensureLoaded('ar'), 'wv-': () => ensureLoaded('ondulacao'),
+    'pc-': () => setContext('pressao', true),
+  };
+  const key = Object.keys(waitFor).find((k) => id.startsWith(k));
+  if (key) await waitFor[key]();
+  const ev = state.byId.get(id);
+  if (ev) {
+    if (CAT_ORDER.includes(ev.cat) && !state.on.has(ev.cat)) { state.on.add(ev.cat); render(); }
+    select(ev);
+  } else toast('Este evento já não está nos dados recentes (os sismos ficam disponíveis durante 30 dias).', 6000);
+}
+
+async function applyInitialHash() {
+  const h = readHash();
+  if (location.hash.length > 1) touched = true;
+  if (h.historia && player.start(h.historia, h.passo)) { hashReady = true; return; }
+  if (h.l) {
+    state.on = new Set(h.l.filter((c) => CAT_ORDER.includes(c)));
+    state.on.forEach((c) => ensureLoaded(c));
+  }
+  if (h.p) state.plates = true;
+  if (h.t) timeline.setRange(h.t);
+  for (const item of h.c ?? []) {
+    const [c, mode] = item.split(':');
+    if (c in state.ctx) setContext(c, true, mode && ['anim', 'setas', 'sat', 'radar', 'temp', 'anom'].includes(mode) ? mode : undefined);
+  }
+  if (h.m) { stopSpin?.(); map.jumpTo({ center: [h.m.lon, h.m.lat], zoom: h.m.zoom }); }
+  render();
+  if (h.e) await openEventById(h.e);
+  hashReady = true;
+  syncHash();
+}
+
+// ───────────── Histórias guiadas ─────────────
+function applyStoryStep(story, step) {
+  touched = true;
+  stopSpin?.();
+  if (!$('panel').hidden) closePanel();
+  state.on = new Set(step.layers ?? DEFAULT_ON);
+  state.on.forEach((c) => ensureLoaded(c));
+  state.plates = !!step.plates;
+  state.platesAuto = false;
+  for (const name of Object.keys(state.ctx)) {
+    const spec = step.ctx?.[name];
+    const want = !!spec, mode = typeof spec === 'string' ? spec : DEFAULT_MODE[name];
+    if (want !== state.ctx[name] || (want && mode && mode !== state.ctxMode[name])) setContext(name, want, mode);
+  }
+  if (step.range && timeline.range !== step.range) timeline.setRange(step.range);
+  let center = step.view.center;
+  if (step.focus === 'tempestade') {
+    const latest = state.events.tempestade.map((e) => e.track?.at(-1)).filter(Boolean).sort((a, b) => b.time - a.time)[0];
+    if (latest) center = [latest.lon, latest.lat];
+  }
+  const small = window.innerWidth < 760;
+  map.flyTo({
+    center, zoom: step.view.zoom - (small ? 0.6 : 0), pitch: step.view.pitch ?? 0, bearing: 0, duration: 2400, essential: true,
+    padding: small ? { bottom: window.innerHeight * 0.35 } : { bottom: 230, left: 260 },
+  });
+  render();
+  syncHash();
+}
+
+// ───────────── Desenho ─────────────
+const NOW_CATS = new Set(['calor', 'ar', 'ondulacao']);
+function visibleEvents(cat) {
+  const evs = state.events[cat];
+  if (NOW_CATS.has(cat)) return evs;
+  return evs.filter((e) => inWindow(e, state.start, state.cursor));
+}
+
+function counts() {
+  const out = {};
+  for (const c of CAT_ORDER) {
+    if (state.status[c] !== 'ok') continue;
+    const v = visibleEvents(c);
+    out[c] = c === 'calor' ? v.filter((e) => e.extra?.wave).length : v.length;
+  }
+  return out;
+}
+
+function refreshSidebar() {
+  updateSidebar($('layer-list'), { on: state.on, counts: counts(), status: state.status });
+}
+
+function drawLegend() {
+  renderLegend($('legend'), {
+    on: state.on, plates: state.plates, ctx: state.ctx, mode: state.ctxMode, meteo: state.meteo?.meta,
+    rainTime: state.rainTime, rainDaily: state.rainSatDaily,
+  });
+}
+
+function render() {
+  if (!map) return;
+  for (const c of CAT_ORDER) {
+    setVisible(map, c, state.on.has(c));
+    setCategoryData(map, c, visibleEvents(c), state.cursor);
+  }
+  storms.update(visibleEvents('tempestade'), state.cursor, state.on.has('tempestade'));
+  pulses.update(visibleEvents('sismo'), state.cursor, state.on.has('sismo'));
+  setFireDays(map, state.cursor);
+  setPlatesVisible(map, state.plates);
+  $('toggle-plates').classList.toggle('on', state.plates);
+  $('toggle-plates').setAttribute('aria-pressed', state.plates);
+  for (const name of Object.keys(state.ctx)) {
+    const on = state.ctx[name], mode = state.ctxMode[name];
+    setContextVisible(map, name, on, mode ?? '_');
+    $(`toggle-${name}`).classList.toggle('on', on);
+    $(`toggle-${name}`).setAttribute('aria-pressed', on);
+    const sub = $(`sub-${name}`);
+    if (sub) {
+      sub.hidden = !on;
+      sub.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
+    }
+  }
+  const wantParticles = state.ctx.vento && state.ctxMode.vento === 'anim' && !!state.meteo;
+  if (wantParticles && !particles.on) { particles.setGrid(state.meteo); particles.start(); }
+  if (!wantParticles && particles.on) particles.stop();
+  updateWindArrows();
+  const wantRadar = state.ctx.chuva && state.ctxMode.chuva === 'radar';
+  const wantSat = state.ctx.chuva && state.ctxMode.chuva === 'sat';
+  if (wantRadar && !radar.timer && !radar.starting) {
+    radar.start().catch((e) => { toast(`⚠️ ${e.message}`); state.ctxMode.chuva = 'sat'; render(); });
+  }
+  if (!wantRadar && radar.timer) radar.stop();
+  if (wantSat && !state.rainSatDaily && !satRain.timer && !satRain.starting) {
+    satRain.start().catch(() => { state.rainSatDaily = true; render(); });
+  }
+  if (!wantSat && satRain.timer) satRain.stop();
+  map.setLayoutProperty('rain-sat', 'visibility', wantSat && state.rainSatDaily ? 'visible' : 'none');
+  refreshSidebar();
+  drawLegend();
+  timeline.setTimes([...state.events.sismo, ...state.events.tempestade, ...state.events.vulcao].map((e) => e.time));
+  syncHash();
+}
+
+// ───────────── Seleção e painel ─────────────
+function openPanel(html) {
+  $('panel-body').innerHTML = html;
+  $('panel').hidden = false;
+  $('panel').scrollTop = 0;
+  document.body.classList.add('panel-open');
+}
+
+function closePanel() {
+  $('panel').hidden = true;
+  document.body.classList.remove('panel-open');
+  state.selected = null;
+  setSelection(map, null);
+  setFeltRings(map, null);
+  setArea(map, null);
+  setNearCircle(map, null);
+  setHistory(map, null);
+  if (state.platesAuto) { state.plates = false; state.platesAuto = false; render(); }
+  hideTerm();
+  syncHash();
+}
+
+function ctxFor(now) {
+  return { plates: state.static.plates, volcanoes: state.static.volcanoes, quakes: state.events.sismo, now, meteo: state.meteo };
+}
+
+async function select(ev, { fly = true } = {}) {
+  if (!ev) return;
+  touched = true;
+  stopSpin?.();
+  state.selected = ev;
+  setSelection(map, ev);
+  setArea(map, null);
+  setNearCircle(map, null);
+  setHistory(map, null);
+  state.hist = [];
+  let ex = explain(ev, ctxFor(null));
+  openPanel(renderEventPanel(ev, ex));
+  syncHash();
+  if (ex.showPlates && !state.plates) { state.plates = true; state.platesAuto = true; render(); }
+  if (ev.cat === 'sismo' && state.ringsOn) setFeltRings(map, ev); else setFeltRings(map, null);
+  if (ev.extra?.polygon) setArea(map, ev.extra.polygon, CATS[ev.cat].color);
+  if (fly) {
+    const z = Math.max(map.getZoom(), ev.cat === 'sismo' ? 3.6 : 3.2);
+    const pad = window.innerWidth > 760 ? { right: 440, left: 240, top: 60, bottom: 90 } : { bottom: window.innerHeight * 0.5 };
+    map.flyTo({ center: [ev.lon, ev.lat], zoom: Math.min(z, 5.5), padding: pad, speed: 1.2 });
+  }
+  if (ev.cat === 'sismo') {
+    if ($('hist-box')) $('hist-box').innerHTML = historyHTML(ev, undefined);
+    loadQuakeHistory(ev.lat, ev.lon)
+      .then((h) => {
+        if (state.selected !== ev) return;
+        const s = summarizeHistory(ev, h);
+        state.hist = s.largest;
+        if ($('hist-box')) $('hist-box').innerHTML = historyHTML(ev, s, h.radiusKm);
+        setHistory(map, s.largest);
+      })
+      .catch(() => { if (state.selected === ev && $('hist-box')) $('hist-box').innerHTML = historyHTML(ev, null); });
+  }
+  // Dados "agora no local" + área GDACS
+  const box = () => $('now-box');
+  if (box()) box().innerHTML = nowHTML(null);
+  const now = await loadPointNow(ev.lat, ev.lon).catch(() => null);
+  if (state.selected !== ev) return;
+  if (['tempestade', 'incendio', 'cheia'].includes(ev.cat) && now) {
+    ex = explain(ev, ctxFor(now));
+    const scroll = $('panel').scrollTop;
+    openPanel(renderEventPanel(ev, ex));
+    $('panel').scrollTop = scroll;
+  }
+  if (box()) box().innerHTML = nowHTML(now);
+  if (ev.extra?.geometryUrl && (ev.cat === 'seca' || ev.cat === 'cheia')) {
+    fetchJSON(ev.extra.geometryUrl, { source: 'GDACS', ttlMs: 3600e3 })
+      .then((gj) => { if (state.selected === ev) setArea(map, gj, CATS[ev.cat].color); })
+      .catch(() => {});
+  }
+}
+
+function volcanoFromFeature(f) {
+  const p = f.properties;
+  const [lon, lat] = f.geometry.coordinates;
+  return {
+    id: `gvp-${p.vnum}`, cat: 'vulcao', title: `${p.name} (${p.country})`, lat, lon,
+    time: NaN, source: 'Smithsonian GVP', url: `https://volcano.si.edu/volcano.cfm?vn=${p.vnum}`, extra: { vnum: p.vnum },
+  };
+}
+
+// ───────────── Perto de mim ─────────────
+async function nearMe(preset) {
+  stopSpin?.();
+  let pos = preset;
+  if (!pos) {
+    openPanel(`<div class="p-kicker"><span class="big">📍</span>Perto de mim</div><h2 class="p-title">A procurar a tua localização…</h2><div class="loading-line"></div>`);
+    pos = await locate();
+    if (!pos) {
+      openPanel(presetChooserHTML('Não foi possível obter a tua localização (permissão recusada ou indisponível). Escolhe um destes locais:'));
+      return;
+    }
+  }
+  const { lat, lon } = pos;
+  state.selected = { id: 'near', lat, lon };
+  setSelection(map, null);
+  setFeltRings(map, null);
+  setNearCircle(map, lat, lon, NEAR_KM);
+  const city = pos.name ? { name: pos.name } : nearestCity(lat, lon, state.static.cities, 400);
+  const place = city ? `Perto de ${city.name}` : `${lat.toFixed(2)}°, ${lon.toFixed(2)}°`;
+  const pt = inPortugal(lat, lon);
+  const quakes = state.events.sismo.filter((q) => haversineKm(lat, lon, q.lat, q.lon) <= NEAR_KM).sort((a, b) => b.time - a.time);
+  const others = CAT_ORDER.filter((c) => !['sismo', 'calor', 'ar', 'ondulacao'].includes(c))
+    .flatMap((c) => visibleEvents(c))
+    .filter((e) => haversineKm(lat, lon, e.lat, e.lon) <= 1500)
+    .sort((a, b) => haversineKm(lat, lon, a.lat, a.lon) - haversineKm(lat, lon, b.lat, b.lon));
+  let warnings = [];
+  let warningsElsewhere = 0;
+  if (pt) {
+    const all = await loadIpmaWarnings().catch(() => { toast('⚠️ Avisos do IPMA indisponíveis de momento.'); return []; });
+    warnings = all.filter((w) => haversineKm(lat, lon, w.lat, w.lon) <= 120);
+    warningsElsewhere = new Set(all.filter((w) => !warnings.includes(w)).map((w) => w.area)).size;
+  }
+  openPanel(renderNearPanel({ place, quakes, warnings, warningsElsewhere, inPT: pt, others, radiusKm: NEAR_KM }));
+  if (!state.on.has('sismo')) { state.on.add('sismo'); render(); }
+  const pad = window.innerWidth > 760 ? { right: 440, left: 240 } : { bottom: window.innerHeight * 0.5 };
+  map.flyTo({ center: [lon, lat], zoom: 5.4, padding: pad, speed: 1.2 });
+  const now = await loadPointNow(lat, lon).catch(() => null);
+  if (state.selected?.id === 'near' && $('now-box')) $('now-box').innerHTML = nowHTML(now, '🌤️ Agora aqui');
+}
+
+// ───────────── Hoje no planeta ─────────────
+async function openToday() {
+  openDrawer('<h2>📰 Hoje no planeta</h2><p class="muted">A juntar os dados das últimas 24 horas…</p><div class="loading-line"></div>');
+  await Promise.allSettled([bootLoads.sismo, bootLoads.eonet, bootLoads.gdacs, ensureLoaded('calor'), ensureLoaded('ar')]);
+  openToday.summary = buildToday(state.events);
+  if (!$('drawer').hidden) $('drawer-body').innerHTML = todayHTML(openToday.summary);
+}
+
+// ───────────── Gaveta (glossário / sobre) ─────────────
+function openDrawer(html) {
+  $('drawer-body').innerHTML = html;
+  $('drawer').hidden = false;
+  wireGlossarySearch($('drawer-body'));
+}
+
+const ABOUT = `<div class="about"><h2>ℹ️ Sobre o Pulso da Terra</h2>
+<p>Um mapa educativo que junta dados públicos e gratuitos sobre fenómenos naturais em todo o planeta e explica, em linguagem simples, <b>porque acontecem onde acontecem</b>.</p>
+<ul>
+<li><b>Sismos</b> — USGS (magnitude ≥ 2,5), atualizados a cada 5 minutos; <b>histórico da região</b> a partir do catálogo da USGS desde 1900.</li>
+<li><b>Tempestades, vulcões, incêndios, cheias</b> — NASA EONET e GDACS (ONU/Comissão Europeia).</li>
+<li><b>Focos de incêndio por satélite</b> — NASA FIRMS (VIIRS NOAA-20), via NASA GIBS.</li>
+<li><b>Secas</b> — GDACS / Observatório Global de Secas (Copernicus).</li>
+<li><b>Calor e frio</b> — previsões Open-Meteo comparadas com as normais 1991–2020 da NASA POWER (critério simplificado: 3 dias seguidos a ±5 °C do normal).</li>
+<li><b>Qualidade do ar</b> — Open-Meteo / Copernicus CAMS (índice europeu EAQI) em 135 cidades.</li>
+<li><b>Ondulação</b> — Open-Meteo Marine.</li>
+<li><b>Pressão e vento</b> — modelo GFS da NOAA (grelha global de 1°, domínio público), atualizado de 6 em 6 horas; isóbaras e partículas calculadas pela app.</li>
+<li><b>Chuva</b> — satélites NASA GPM IMERG (meia em meia hora, com algumas horas de atraso) e radar RainViewer (uso pessoal e educativo).</li>
+<li><b>Temperatura do mar e anomalias</b> — NASA GHRSST MUR (via GIBS) e Open-Meteo Marine (linha dos 26,5 °C).</li>
+<li><b>Avisos meteorológicos em Portugal</b> — IPMA.</li>
+<li><b>Placas tectónicas</b> — modelo PB2002 (Bird, 2003). <b>Vulcões do Holocénico</b> — Smithsonian Global Volcanism Program.</li>
+<li><b>Mapa</b> — NASA Blue Marble; nomes © OpenStreetMap (OpenFreeMap); MapLibre GL.</li>
+</ul>
+<p>As explicações são geradas por regras geográficas (proximidade a fronteiras de placas, latitude, estação do ano, condições meteorológicas atuais) e são simplificações para fins educativos. Para avisos e decisões de segurança, consulta sempre as autoridades oficiais (Proteção Civil, IPMA).</p>
+<p class="muted">${CREDITS}</p></div>`;
+
+// ───────────── Arranque ─────────────
+async function boot() {
+  window.pulsoBooted = true;
+  if (window.innerWidth < 760) $('sidebar').classList.add('collapsed');
+  initGlossary();
+  renderSidebar($('layer-list'), {
+    on: state.on,
+    onToggle: (cat) => {
+      touched = true;
+      if (state.on.has(cat)) state.on.delete(cat); else { state.on.add(cat); ensureLoaded(cat); }
+      render();
+    },
+  });
+  timeline = new Timeline($('timeline'), ({ start, cursor }) => {
+    state.start = start;
+    state.cursor = cursor;
+    render();
+  });
+  const clock = () => { $('live-clock').textContent = new Date().toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' }); };
+  clock(); setInterval(clock, 30e3);
+
+  loader('A preparar o globo e as placas tectónicas…');
+  try {
+    [map, state.static] = await Promise.all([createMap('map'), loadStatic()]);
+  } catch (e) {
+    console.error(e);
+    loader('Não foi possível iniciar o mapa. Verifica a ligação à Internet e recarrega a página.');
+    return;
+  }
+  loader('A recolher sismos, vulcões, tempestades e incêndios…');
+  setTimeout(() => loader(null, true), 9000);
+  setupLayers(map, { plates: state.static.plates, volcanoesGJ: volcanoesGeoJSON(state.static.volcanoes) });
+  particles = new WindParticles(map);
+  const onRainFrame = (t) => { state.rainTime = t; drawLegend(); };
+  // O radar é regional: só aparece a partir do zoom 3 (evita pedir imagens de zonas sem radares).
+  radar = new RasterLoop(map, { prefix: 'radar', loadFrames: () => radarFrames(8), onFrame: onRainFrame, maxzoom: 7, minzoom: 3,
+    attribution: '<a href="https://www.rainviewer.com/" target="_blank" rel="noopener">Weather data by RainViewer</a>' });
+  satRain = new RasterLoop(map, { prefix: 'imerg', loadFrames: () => imergFrames(6), onFrame: onRainFrame, maxzoom: 8, interval: 800, opacity: 0.9,
+    refreshMs: 30 * 60e3, attribution: 'Chuva por satélite: NASA GPM IMERG (GIBS)' });
+  map.on('moveend', updateWindArrows);
+  storms = new StormMarkers(map, (e) => select(e));
+  pulses = new PulseMarkers(map);
+  stopSpin = startSpin(map);
+  map.on('move', () => { storms.occlude(); pulses.occlude(); });
+  render();
+
+  // Interação com o mapa
+  const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 12 });
+  map.on('mousemove', INTERACTIVE, (e) => {
+    map.getCanvas().style.cursor = 'pointer';
+    const f = e.features[0];
+    const ev = state.byId.get(f.properties.id);
+    let sub = '';
+    if (ev?.cat === 'sismo') sub = `M${ev.mag.toFixed(1)} · ${ev.depth.toFixed(0)} km · ${timeAgo(ev.time)}`;
+    else if (ev?.cat === 'calor') sub = `${ev.extra.mean > 0 ? '+' : ''}${ev.extra.mean.toFixed(1)} °C face ao normal`;
+    else if (ev?.cat === 'ar') sub = `Índice ${ev.mag}`;
+    else if (ev?.cat === 'ondulacao') sub = `${ev.mag.toFixed(1)} m · ${ev.extra.period?.toFixed(0)} s`;
+    else if (ev?.cat === 'pressao') sub = 'Clica para saber porque está aqui';
+    else if (ev) sub = Number.isFinite(ev.time) ? `desde ${fmtDate(ev.time)}` : '';
+    else if (f.layer.id === 'holo') sub = `Vulcão do Holocénico${f.properties.last ? ` · última erupção ${f.properties.last > 0 ? f.properties.last : `${-f.properties.last} a.C.`}` : ''}`;
+    const title = ev?.title ?? `${f.properties.name ?? f.properties.title} ${f.properties.country ? `(${f.properties.country})` : ''}`;
+    popup.setLngLat(e.lngLat).setHTML(`<div class="pop-title"></div><div class="pop-sub"></div>`).addTo(map);
+    const el = popup.getElement();
+    el.querySelector('.pop-title').textContent = title;
+    el.querySelector('.pop-sub').textContent = sub;
+  });
+  map.on('mouseleave', INTERACTIVE, () => { map.getCanvas().style.cursor = ''; popup.remove(); });
+  map.on('click', (e) => {
+    const feats = map.queryRenderedFeatures(e.point, { layers: INTERACTIVE.filter((l) => map.getLayoutProperty(l, 'visibility') !== 'none') });
+    if (!feats.length) return;
+    // Preferir eventos reais aos vulcões de contexto e ao campo de temperatura
+    const rank = (f) => (f.layer.id === 'calor-field' ? 3 : f.layer.id === 'holo' ? 2 : 0);
+    const f = feats.sort((a, b) => rank(a) - rank(b))[0];
+    popup.remove();
+    if (f.layer.id === 'holo') return select(volcanoFromFeature(f));
+    select(state.byId.get(f.properties.id));
+  });
+
+  // Botões
+  $('panel-close').addEventListener('click', closePanel);
+  $('panel-body').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ev]');
+    if (b) return select(state.byId.get(b.dataset.ev));
+    if (e.target.closest('[data-share]')) {
+      hashReady = true;
+      clearTimeout(syncHash.t);
+      syncHash();
+      setTimeout(async () => toast((await copyLink()) ? '🔗 Link copiado: quem o abrir vê este mesmo evento.' : 'Não foi possível copiar o link.'), 300);
+      return;
+    }
+    const h = e.target.closest('[data-hist]');
+    if (h) {
+      const q = state.hist?.[+h.dataset.hist];
+      if (q) map.flyTo({ center: [q.lon, q.lat], zoom: Math.max(map.getZoom(), 5.5), speed: 1.2 });
+      return;
+    }
+    const p = e.target.closest('[data-preset]');
+    if (p) { const [name, lat, lon] = PRESETS[+p.dataset.preset]; nearMe({ name, lat, lon }); }
+  });
+  $('panel-body').addEventListener('change', (e) => {
+    if (e.target.id === 'rings-toggle') {
+      state.ringsOn = e.target.checked;
+      setFeltRings(map, state.ringsOn && state.selected?.cat === 'sismo' ? state.selected : null);
+    }
+  });
+  $('toggle-plates').addEventListener('click', () => { touched = true; state.plates = !state.plates; state.platesAuto = false; render(); });
+  for (const name of Object.keys(state.ctx)) $(`toggle-${name}`).addEventListener('click', () => toggleContext(name));
+  $('sidebar').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ctx][data-mode]');
+    if (!b) return;
+    touched = true;
+    setContext(b.dataset.ctx, true, b.dataset.mode);
+  });
+  $('toggle-projection').addEventListener('click', (e) => {
+    const globe = map.getProjection()?.type !== 'mercator';
+    map.setProjection({ type: globe ? 'mercator' : 'globe' });
+    e.currentTarget.querySelector('.name').textContent = globe ? 'Ver globo 3D' : 'Ver mapa plano';
+    e.currentTarget.querySelector('.ico').textContent = globe ? '🌐' : '🗺️';
+  });
+  $('side-collapse').addEventListener('click', () => $('sidebar').classList.toggle('collapsed'));
+  $('btn-near').addEventListener('click', () => nearMe());
+  $('btn-glossary').addEventListener('click', () => openDrawer(glossaryDrawerHTML()));
+  $('btn-stories').addEventListener('click', () => openDrawer(storiesDrawerHTML()));
+  $('btn-today').addEventListener('click', openToday);
+  $('drawer-body').addEventListener('click', async (e) => {
+    const st = e.target.closest('[data-story]');
+    if (st) { $('drawer').hidden = true; player.start(st.dataset.story); return; }
+    const ev = e.target.closest('[data-ev]');
+    if (ev) { $('drawer').hidden = true; select(state.byId.get(ev.dataset.ev)); return; }
+    const td = e.target.closest('[data-today]');
+    if (td && openToday.summary) {
+      if (td.dataset.today === 'text') toast((await copyLink(todayText(openToday.summary))) ? '📋 Resumo copiado.' : 'Não foi possível copiar.');
+      else {
+        const blob = await todayPNG(openToday.summary, localStorage.getItem('pulso-sign') || '');
+        const a = document.createElement('a');
+        a.download = `hoje-no-planeta-${new Date().toISOString().slice(0, 10)}.png`;
+        a.href = URL.createObjectURL(blob);
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      }
+    }
+  });
+  $('btn-about').addEventListener('click', () => openDrawer(ABOUT));
+  $('drawer-close').addEventListener('click', () => { $('drawer').hidden = true; });
+  $('drawer').addEventListener('click', (e) => { if (e.target.id === 'drawer') $('drawer').hidden = true; });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (!$('drawer').hidden) $('drawer').hidden = true;
+    else if (!$('panel').hidden && !document.body.classList.contains('capture')) closePanel();
+    else if (player.active) player.exit();
+  });
+
+  capture = initCapture({
+    map,
+    onEnter: () => stopSpin?.(),
+    getDefaults: () => {
+      if (player.active) return { title: player.story.steps[player.i].title, sub: `${player.story.icon} ${player.story.title}` };
+      const ev = state.selected;
+      const span = timeline.range === '24h' ? 'últimas 24 horas' : timeline.range === '7d' ? 'últimos 7 dias' : 'últimos 30 dias';
+      if (ev && ev.cat) return { title: ev.title, sub: `${CATS[ev.cat].nome} · ${Number.isFinite(ev.time) ? fmtDate(ev.time) : ''}` };
+      const ctxOn = Object.keys(state.ctx).filter((k) => state.ctx[k]);
+      if (ctxOn.length && state.on.size <= 1) {
+        const T = {
+          vento: ['O vento agora', 'Vento a 10 m · modelo GFS da NOAA'],
+          chuva: state.ctxMode.chuva === 'radar' ? ['Chuva agora', 'Radar de precipitação · RainViewer'] : ['A chuva vista do espaço', 'Satélites GPM · NASA'],
+          pressao: ['Anticiclones e depressões', 'Pressão ao nível do mar · modelo GFS da NOAA'],
+          sst: state.ctxMode.sst === 'anom' ? ['O mar mais quente (e mais frio) do que o normal', 'Anomalia da temperatura do mar · NASA'] : ['A temperatura do mar', 'Satélites · NASA GHRSST'],
+        };
+        const [title, sub] = T[ctxOn[0]];
+        return { title, sub: `${sub} · ${new Date().toLocaleDateString('pt-PT', { day: 'numeric', month: 'long' })}` };
+      }
+      const names = [...state.on].map((c) => CATS[c].nome.toLowerCase());
+      return { title: state.on.size === 1 ? `${CATS[[...state.on][0]].nome} no mundo` : 'O planeta em movimento', sub: `${names.join(', ')} · ${span}` };
+    },
+    getLegend: () => [...state.on].map((c) => CATS[c])
+      .concat(state.plates ? [{ icon: '🧩', nome: 'Placas tectónicas', color: '#2ee6c5' }] : [])
+      .concat(state.ctx.pressao ? [{ icon: '〽️', nome: 'Pressão', color: '#93c5fd' }] : [])
+      .concat(state.ctx.vento ? [{ icon: '🌬️', nome: 'Vento', color: '#8be9fd' }] : [])
+      .concat(state.ctx.chuva ? [{ icon: '🌧️', nome: state.ctxMode.chuva === 'radar' ? 'Radar de chuva' : 'Chuva (satélite)', color: '#60a5fa' }] : [])
+      .concat(state.ctx.sst ? [{ icon: '🐠', nome: state.ctxMode.sst === 'anom' ? 'Anomalia da temp. do mar' : 'Temperatura do mar', color: '#ff2e63' }] : []),
+    getCanvases: () => (particles?.on ? [particles.canvas] : []),
+    getOverlays: () => {
+      const o = [];
+      if (state.on.has('tempestade')) {
+        for (const e of visibleEvents('tempestade')) {
+          const last = (e.track ?? []).filter((p) => p.time <= state.cursor).at(-1);
+          if (last && onNearSide(map, last.lon, last.lat)) o.push({ lon: last.lon, lat: last.lat, emoji: '🌀', size: 30 });
+        }
+      }
+      return o;
+    },
+  });
+  $('btn-capture').addEventListener('click', () => capture.enter());
+
+  player = new StoryPlayer($('story'), {
+    onStep: (story, step) => applyStoryStep(story, step),
+    onExit: () => syncHash(),
+    onShare: async () => {
+      clearTimeout(syncHash.t);
+      writeHash(buildHash({ story: player.story.id, step: player.i }));
+      toast((await copyLink()) ? '🔗 Link copiado: abre esta história neste passo.' : 'Não foi possível copiar o link.');
+    },
+  });
+  ['mousedown', 'touchstart', 'wheel'].forEach((t) => map.on(t, () => { touched = true; }));
+  map.on('moveend', syncHash);
+
+  // Acesso para depuração na consola do browser
+  window.pulso = { state, get map() { return map; }, select: (id) => select(state.byId.get(id)), nearMe };
+
+  // Dados
+  bootLoads.sismo = loaders.sismo();
+  bootLoads.eonet = loaders.eonet();
+  bootLoads.gdacs = loaders.gdacs();
+  bootLoads.sismo.then(() => loader(null, true));
+  applyInitialHash();
+  setInterval(() => loaders.sismo(), 5 * 60e3);
+}
+
+boot();

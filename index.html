@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Pulso da Terra — Fenómenos naturais em tempo real</title>
+  <meta name="description" content="Mapa global e educativo de sismos, vulcões, tempestades, incêndios, cheias, secas, calor e frio, qualidade do ar e ondulação — e porque acontecem ali.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌍</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div id="map" aria-label="Mapa-mundo interativo"></div>
+
+  <div id="loader" role="status" aria-live="polite">
+    <div class="loader-globe" aria-hidden="true"><span></span><span></span></div>
+    <h2>Pulso da Terra</h2>
+    <p id="loader-msg">A acordar o planeta…</p>
+  </div>
+
+  <header id="brand">
+    <div class="logo" aria-hidden="true"><span></span></div>
+    <div>
+      <h1>Pulso da Terra</h1>
+      <p>Fenómenos naturais em tempo real · <span id="live-clock"></span></p>
+    </div>
+  </header>
+
+  <nav id="sidebar" aria-label="Camadas">
+    <div class="side-title">Fenómenos</div>
+    <div id="layer-list"></div>
+    <div class="side-title">Contexto</div>
+    <button class="layer ctx" id="toggle-plates" type="button" aria-pressed="false">
+      <span class="ico">🧩</span><span class="name">Placas tectónicas</span>
+    </button>
+    <button class="layer ctx" id="toggle-pressao" type="button" aria-pressed="false" title="NOAA GFS (domínio público)">
+      <span class="ico">〽️</span><span class="name">Pressão (isóbaras)</span><span class="badge">agora</span>
+    </button>
+    <button class="layer ctx" id="toggle-vento" type="button" aria-pressed="false" title="NOAA GFS (domínio público)">
+      <span class="ico">🌬️</span><span class="name">Vento</span><span class="badge">agora</span>
+    </button>
+    <div class="ctx-sub" id="sub-vento" hidden role="group" aria-label="Modo do vento">
+      <button type="button" data-ctx="vento" data-mode="anim">Animação</button><button type="button" data-ctx="vento" data-mode="setas">Setas</button>
+    </div>
+    <button class="layer ctx" id="toggle-chuva" type="button" aria-pressed="false" title="NASA GPM IMERG · RainViewer">
+      <span class="ico">🌧️</span><span class="name">Chuva</span>
+    </button>
+    <div class="ctx-sub" id="sub-chuva" hidden role="group" aria-label="Fonte da chuva">
+      <button type="button" data-ctx="chuva" data-mode="sat">Satélite</button><button type="button" data-ctx="chuva" data-mode="radar">Radar</button>
+    </div>
+    <button class="layer ctx" id="toggle-sst" type="button" aria-pressed="false" title="NASA GHRSST MUR · Open-Meteo Marine">
+      <span class="ico">🐠</span><span class="name">Temperatura do mar</span>
+    </button>
+    <div class="ctx-sub" id="sub-sst" hidden role="group" aria-label="Temperatura ou anomalia">
+      <button type="button" data-ctx="sst" data-mode="temp">Temperatura</button><button type="button" data-ctx="sst" data-mode="anom">Anomalia</button>
+    </div>
+    <button class="layer ctx" id="toggle-projection" type="button">
+      <span class="ico">🗺️</span><span class="name">Ver mapa plano</span>
+    </button>
+    <button id="side-collapse" type="button" aria-label="Esconder painel de camadas">‹</button>
+  </nav>
+
+  <div id="toolbar" role="toolbar" aria-label="Ferramentas">
+    <button type="button" id="btn-near" title="Centrar na minha localização"><span>📍</span> Perto de mim</button>
+    <button type="button" id="btn-stories" title="Histórias guiadas para a aula"><span>🧭</span> Histórias</button>
+    <button type="button" id="btn-today" title="Resumo das últimas 24 horas"><span>📰</span> Hoje</button>
+    <button type="button" id="btn-glossary" title="Abrir o glossário"><span>📖</span> Glossário</button>
+    <button type="button" id="btn-capture" title="Preparar imagem para partilhar"><span>📷</span> Captura</button>
+    <button type="button" id="btn-about" title="Sobre os dados" aria-label="Sobre os dados">ℹ️</button>
+  </div>
+
+  <aside id="panel" aria-live="polite" hidden>
+    <button type="button" class="close" id="panel-close" aria-label="Fechar">×</button>
+    <div id="panel-body"></div>
+  </aside>
+
+  <div id="legend" aria-label="Legenda"></div>
+
+  <section id="story" aria-live="polite" aria-label="História guiada" hidden></section>
+
+  <footer id="timeline" aria-label="Linha do tempo">
+    <div class="tl-ranges" role="group" aria-label="Período">
+      <button type="button" data-range="24h">24 h</button>
+      <button type="button" data-range="7d" class="on">7 dias</button>
+      <button type="button" data-range="30d">30 dias</button>
+    </div>
+    <button type="button" id="tl-play" class="tl-play" aria-label="Reproduzir">▶</button>
+    <div class="tl-track">
+      <canvas id="tl-hist" aria-hidden="true"></canvas>
+      <input type="range" id="tl-slider" min="0" max="1000" value="1000" aria-label="Momento no tempo">
+    </div>
+    <div class="tl-label"><span id="tl-date"></span><span id="tl-live" class="live">● AO VIVO</span></div>
+  </footer>
+
+  <div id="gloss-card" role="dialog" aria-modal="false" hidden></div>
+
+  <div id="drawer" role="dialog" aria-modal="true" hidden>
+    <div class="drawer-inner">
+      <button type="button" class="close" id="drawer-close" aria-label="Fechar">×</button>
+      <div id="drawer-body"></div>
+    </div>
+  </div>
+
+  <div id="capture-ui" hidden>
+    <div id="capture-frame"><div class="cap-preview">
+      <div class="cap-title" id="cap-title-preview"></div>
+      <div class="cap-sub" id="cap-sub-preview"></div>
+    </div></div>
+    <div class="capture-controls">
+      <label>Formato
+        <select id="cap-format">
+          <option value="1:1">Quadrado 1080×1080</option>
+          <option value="4:5" selected>Vertical 1080×1350</option>
+          <option value="9:16">História 1080×1920</option>
+          <option value="16:9">Horizontal 1920×1080</option>
+        </select>
+      </label>
+      <label>Título <input id="cap-title" maxlength="80"></label>
+      <label>Subtítulo <input id="cap-sub" maxlength="120"></label>
+      <label>Assinatura <input id="cap-sign" maxlength="40" placeholder="(opcional)"></label>
+      <label class="chk"><input type="checkbox" id="cap-legend" checked> Legenda</label>
+      <button type="button" id="cap-download" class="primary">⬇ Descarregar PNG</button>
+      <button type="button" id="cap-exit">Sair</button>
+    </div>
+  </div>
+
+  <div id="toast" role="status" hidden></div>
+
+  <script src="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js"></script>
+  <script type="module" src="js/main.js"></script>
+  <script>
+    // Se algum ficheiro falhar a carregar (ligação instável), avisa em vez de ficar em branco.
+    setTimeout(function () {
+      if (window.pulsoBooted) return;
+      var msg = 'Não foi possível carregar a aplicação. Verifica a ligação e recarrega a página.';
+      var l = document.getElementById('loader-msg');
+      if (l) { l.textContent = msg; return; }
+      var t = document.getElementById('toast');
+      t.textContent = msg;
+      t.hidden = false;
+    }, 12000);
+  </script>
+</body>
+</html>

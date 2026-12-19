@@ -1,0 +1,12 @@
+{
+  "name": "fenomenos-naturais",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Rastreador de Fenómenos Naturais em Tempo Real",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "start": "python3 tools/serve.py 8000",
+    "data": "python3 tools/build_static_data.py all"
+  }
+}
