@@ -120,3 +120,60 @@ test('chuva em tons frios: radar e satélite usam a mesma escala', async () => {
   assert.deepEqual([...sp.slice(0, 3)], rampColor(SNOW_RAMP, IMERG_FROZEN[30][3]).slice(0, 3).map(Math.round));
   assert.equal(imergLookup(255, 0, 255), null); // cor estranha: ignorada
 });
+
+test('linhas de corrente: seguem o vento, ficam espaçadas e densas com zoom', async () => {
+  const { streamlines } = await import('../js/lib/streamlines.js');
+  const westerly = { wind: () => [10, 0] };
+  const fc = streamlines(westerly, { zoom: 4, west: -12, east: -4, south: 36, north: 44 });
+  assert.ok(fc.features.length > 10, String(fc.features.length));
+  for (const f of fc.features) {
+    const c = f.geometry.coordinates;
+    assert.ok(c.at(-1)[0] > c[0][0], 'vento de oeste: a linha avança para leste');
+    assert.ok(Math.abs(c.at(-1)[1] - c[0][1]) < 1e-6, 'linha horizontal');
+    near(f.properties.ws, 36, 1e-6);
+  }
+  // várias linhas distintas a atravessar a região (latitudes diferentes, separadas)
+  const lats = [...new Set(fc.features.map((f) => f.geometry.coordinates[0][1].toFixed(3)))].map(Number).sort((a, b) => a - b);
+  assert.ok(lats.length >= 5, `só ${lats.length} linhas`);
+  for (let i = 1; i < lats.length; i++) assert.ok(lats[i] - lats[i - 1] > 0.1, 'linhas demasiado juntas');
+  // mais zoom → mais linhas na mesma região
+  const few = streamlines(westerly, { zoom: 3, west: -12, east: -4, south: 36, north: 44 });
+  const latsFew = new Set(few.features.map((f) => f.geometry.coordinates[0][1].toFixed(3)));
+  assert.ok(lats.length > latsFew.size);
+  // ar parado: nenhuma linha
+  assert.equal(streamlines({ wind: () => [0, 0] }, { zoom: 3 }).features.length, 0);
+});
+
+test('linhas de corrente à volta de um remoinho ficam curvas e marcam setas alternadas', async () => {
+  const { streamlines } = await import('../js/lib/streamlines.js');
+  const vortex = { wind: (lat, lon) => [-(lat - 40) * 2, (lon + 20) * 2] }; // rotação em torno de (40N, 20W)
+  const fc = streamlines(vortex, { zoom: 4, west: -30, east: -10, south: 32, north: 48 });
+  assert.ok(fc.features.length > 10);
+  assert.ok(fc.features.some((f) => f.properties.arrow) && fc.features.some((f) => !f.properties.arrow));
+  const curved = fc.features.filter((f) => { const c = f.geometry.coordinates; return c.length > 3 && Math.abs(c.at(-1)[1] - c[0][1]) > 0.05; });
+  assert.ok(curved.length > 3);
+});
+
+test('linhas de corrente globais com os dados reais do GFS: rápidas e em número razoável', async () => {
+  const f = new URL('../data/meteo/gfs.json', import.meta.url);
+  if (!existsSync(f)) return;
+  const { streamlines } = await import('../js/lib/streamlines.js');
+  const g = gridFromGFS(JSON.parse(readFileSync(f, 'utf8')));
+  const t0 = performance.now();
+  const fc = streamlines(g, { zoom: 1.6 });
+  const ms = performance.now() - t0;
+  assert.ok(fc.features.length > 300 && fc.features.length < 20000, String(fc.features.length));
+  assert.ok(ms < 1500, `${ms.toFixed(0)} ms`);
+});
+
+test('campo de cores do vento: transparente com ar parado, colorido com vento forte', async () => {
+  const { windFieldPixels } = await import('../js/ui/windfield.js');
+  const calm = windFieldPixels({ wind: () => [0, 0] }, 2, 1, 1, 8);
+  assert.ok(calm.every((v, i) => i % 4 !== 3 || v === 0));
+  const storm = windFieldPixels({ wind: () => [20, 0] }, 2, 1, 1, 8); // 72 km/h
+  assert.ok(storm[3] > 120, String(storm[3]));
+  // o mosaico 0/0/0 cobre de ~85°N a ~85°S: o pixel de cima está no norte
+  const lats = [];
+  windFieldPixels({ wind: (lat) => { lats.push(lat); return [0, 0]; } }, 0, 0, 0, 4);
+  assert.ok(lats[0] > 60 && lats.at(-1) < -60);
+});

@@ -7,6 +7,8 @@ import { loadWaves, loadAir, loadHeat, loadPointNow, nearestCity, loadPressure }
 import { buildPressure, buildPressureFromGrid, buildIsotherm, pressurePoints, PRESSURE_GRID } from './lib/isolines.js';
 import { loadGFS, gridFromSamples } from './data/gfs.js';
 import { windArrows } from './lib/windarrows.js';
+import { streamlines } from './lib/streamlines.js';
+import { registerWindFieldProtocol, setFieldGrid } from './ui/windfield.js';
 import { WindParticles } from './ui/windparticles.js';
 import { registerRainProtocols } from './ui/raincolors.js';
 import { RasterLoop, radarFrames, imergFrames } from './ui/radar.js';
@@ -19,7 +21,7 @@ import { haversineKm } from './lib/geo.js';
 import { createMap, startSpin } from './ui/map.js';
 import {
   setupLayers, setVisible, setPlatesVisible, setCategoryData, setFireDays, setSelection, setFeltRings, setArea,
-  setNearCircle, StormMarkers, PulseMarkers, INTERACTIVE, onNearSide, setHistory, setContextVisible, setPressureData, setIsotherm, setWindArrows,
+  setNearCircle, StormMarkers, PulseMarkers, INTERACTIVE, onNearSide, setHistory, setContextVisible, setPressureData, setIsotherm, setWindArrows, setStreamlines, refreshWindField,
 } from './ui/layers.js';
 import { renderSidebar, updateSidebar } from './ui/sidebar.js';
 import { renderEventPanel, nowHTML, renderNearPanel, historyHTML } from './ui/panel.js';
@@ -47,7 +49,7 @@ const state = {
   selected: null,
   ringsOn: true,
   ctx: { pressao: false, vento: false, chuva: false, sst: false },
-  ctxMode: { vento: 'anim', chuva: 'sat', sst: 'temp' },
+  ctxMode: { vento: 'linhas', chuva: 'sat', sst: 'temp' },
   meteo: null,
   rainTime: null,
   rainSatDaily: false, // recurso: média diária se a animação por satélite falhar
@@ -56,7 +58,7 @@ const state = {
 };
 
 let map, timeline, storms, pulses, stopSpin, capture, player, particles, radar, satRain;
-const DEFAULT_MODE = { vento: 'anim', chuva: 'sat', sst: 'temp' };
+const DEFAULT_MODE = { vento: 'linhas', chuva: 'sat', sst: 'temp' };
 let hashReady = false;
 let touched = false; // só escreve o #... depois de o utilizador mexer em algo (não durante a rotação inicial)
 const bootLoads = {};
@@ -135,14 +137,26 @@ function viewForArrows() {
   const b = map.getBounds();
   return { zoom: z, west: b.getWest(), east: b.getEast(), south: Math.max(-80, b.getSouth()), north: Math.min(80, b.getNorth()) };
 }
+// Setas ou linhas de corrente para a vista atual; só recalcula quando a vista, o modo ou os dados mudam.
+let windKey = '';
 function updateWindArrows() {
-  if (state.ctx.vento && state.ctxMode.vento === 'setas' && state.meteo) setWindArrows(map, windArrows(state.meteo, viewForArrows()));
+  const mode = state.ctxMode.vento;
+  if (!state.ctx.vento || !state.meteo || mode === 'anim') return;
+  const v = viewForArrows();
+  const key = `${mode}|${v.zoom.toFixed(2)}|${v.west?.toFixed(2)}|${v.south?.toFixed(2)}|${state.meteo.meta?.valid}`;
+  if (key === windKey) return;
+  windKey = key;
+  if (mode === 'setas') setWindArrows(map, windArrows(state.meteo, v));
+  else setStreamlines(map, streamlines(state.meteo, v));
 }
 
 const ctxLoaders = {
   async vento() {
     await ensureMeteo();
     particles.setGrid(state.meteo);
+    setFieldGrid(state.meteo);
+    refreshWindField(map);
+    windKey = '';
     updateWindArrows();
   },
   async chuva() {
@@ -260,7 +274,7 @@ async function applyInitialHash() {
   if (h.t) timeline.setRange(h.t);
   for (const item of h.c ?? []) {
     const [c, mode] = item.split(':');
-    if (c in state.ctx) setContext(c, true, mode && ['anim', 'setas', 'sat', 'radar', 'temp', 'anom'].includes(mode) ? mode : undefined);
+    if (c in state.ctx) setContext(c, true, mode && ['linhas', 'anim', 'setas', 'sat', 'radar', 'temp', 'anom'].includes(mode) ? mode : undefined);
   }
   if (h.m) { stopSpin?.(); map.jumpTo({ center: [h.m.lon, h.m.lat], zoom: h.m.zoom }); }
   render();
@@ -558,6 +572,7 @@ async function boot() {
   clock(); setInterval(clock, 30e3);
 
   registerRainProtocols();
+  registerWindFieldProtocol();
   loader('A preparar o globo e as placas tectónicas…');
   try {
     [map, state.static] = await Promise.all([createMap('map'), loadStatic()]);

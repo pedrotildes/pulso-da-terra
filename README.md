@@ -43,7 +43,7 @@ Cloudflare Pages…). Não há chaves de API nem servidor próprio.
 | **Captura** — esconde a interface e exporta PNG (1:1, 4:5, 9:16, 16:9) com título, legenda, créditos e assinatura opcional — para redes sociais | `js/ui/capture.js` |
 | **Histórico sísmico** — ao clicar num sismo: os maiores desde 1900 num raio de 300 km (marcados no mapa), «o mais forte desde…» e quantos sismos M ≥ 5 há por ano | `js/data/usgs.js`, `js/ui/panel.js` |
 | **Pressão** — isóbaras de 4 em 4 hPa a partir do modelo GFS da NOAA, centros A/B clicáveis (anticiclone/depressão com explicação) | `js/lib/contour.js`, `js/lib/isolines.js` |
-| **Vento** — partículas animadas (estilo Windy) ou setas cuja densidade se adapta ao zoom | `js/ui/windparticles.js`, `js/lib/windarrows.js` |
+| **Vento** — três modos: **linhas de corrente** regularmente espaçadas (com setas de sentido) sobre um **campo de cores da velocidade**, partículas animadas brancas sobre o mesmo campo (estilo Windy), ou setas cuja densidade se adapta ao zoom | `js/lib/streamlines.js`, `js/ui/windfield.js`, `js/ui/windparticles.js`, `js/lib/windarrows.js` |
 | **Chuva** — satélite (NASA GPM IMERG, últimas 3 h disponíveis, animado) ou radar (RainViewer, última hora, animado), ambos repintados na mesma escala de tons frios (verde → azul → violeta; neve a branco) | `js/ui/radar.js`, `js/ui/raincolors.js` |
 | **Temperatura do mar** — imagem de satélite da NASA e a linha dos 26,5 °C (mínimo para nascer um ciclone), ou as **anomalias** face ao normal | `js/ui/layers.js` |
 | **Histórias guiadas** — 6 percursos para a aula: Anel de Fogo, Açores, ciclones, queimadas em África, o tempo em Portugal, ondas da Nazaré | `js/stories.js`, `js/ui/story.js` |

@@ -83,8 +83,8 @@ export const STORIES = [
     title: 'O tempo em Portugal',
     summary: 'Anticiclones, depressões, vento e as tempestades de inverno.',
     steps: [
-      { title: 'Ler um mapa do tempo', view: { center: [-20, 42], zoom: 3.2 }, layers: [], ctx: { pressao: true, vento: 'setas' },
-        text: 'As linhas brancas são isóbaras: unem pontos com a mesma [[pressão atmosférica]]. «A» marca anticiclones (altas pressões) e «B» depressões (baixas pressões). As setas mostram para onde sopra o vento — repara como contorna os centros de pressão.' },
+      { title: 'Ler um mapa do tempo', view: { center: [-20, 42], zoom: 3.2 }, layers: [], ctx: { pressao: true, vento: 'linhas' },
+        text: 'As linhas com números são isóbaras: unem pontos com a mesma [[pressão atmosférica]]. «A» marca anticiclones (altas pressões) e «B» depressões (baixas pressões). As linhas finas com setas mostram o caminho do vento e as cores a sua força — repara como o vento roda à volta dos centros de pressão.' },
       { title: 'O Anticiclone dos Açores', view: { center: [-28, 36], zoom: 3.6 }, layers: [], ctx: { pressao: true },
         text: 'Quase sempre há um [[anticiclone]] perto dos Açores. No verão estende-se para nordeste e protege Portugal das chuvas — por isso os nossos verões são secos. No inverno recua para sul e deixa passar as depressões.' },
       { title: 'As depressões do Atlântico Norte', view: { center: [-25, 55], zoom: 3 }, layers: [], ctx: { pressao: true, chuva: 'sat' },

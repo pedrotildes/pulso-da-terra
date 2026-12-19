@@ -3,6 +3,7 @@ import { URLS } from '../config.js';
 import { BOUNDARY } from '../explain/tectonics.js';
 import { splitAtAntimeridian, circlePolygon, haversineKm } from '../lib/geo.js';
 import { feltRadiiKm } from '../lib/impact.js';
+import { fieldTiles } from './windfield.js';
 
 const EMPTY = { type: 'FeatureCollection', features: [] };
 const fc = (features) => ({ type: 'FeatureCollection', features });
@@ -38,7 +39,8 @@ function occlude(map, markers) {
 
 export const CONTEXT_LAYERS = {
   pressao: { _: ['isobars', 'isobars-label', 'pcenters'] },
-  vento: { setas: ['wind'], anim: [] }, // a animação é um <canvas> à parte (windparticles.js)
+  // Linhas de corrente + cores da velocidade; a animação é um <canvas> à parte (windparticles.js) sobre as cores.
+  vento: { linhas: ['wind-field', 'stream-lines', 'stream-arrows'], anim: ['wind-field'], setas: ['wind'] },
   chuva: { sat: [], radar: [] }, // animações próprias (radar.js); 'rain-sat' (média diária) só como recurso
   sst: { temp: ['sst-raster', 'sst-iso', 'sst-iso-label'], anom: ['sst-anom'] },
 };
@@ -78,6 +80,11 @@ function addImages(map) {
     ctx.beginPath(); ctx.moveTo(s / 2, s * 0.05); ctx.lineTo(s * 0.82, s * 0.5); ctx.lineTo(s * 0.6, s * 0.5); ctx.lineTo(s * 0.6, s * 0.95);
     ctx.lineTo(s * 0.4, s * 0.95); ctx.lineTo(s * 0.4, s * 0.5); ctx.lineTo(s * 0.18, s * 0.5); ctx.closePath(); ctx.fill();
   }), { pixelRatio: 2, sdf: true });
+  // Ponta de seta a apontar para a direita (segue a direção das linhas de corrente)
+  map.addImage('chevron', shapeImage((ctx, s) => {
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = s * 0.14; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(s * 0.32, s * 0.2); ctx.lineTo(s * 0.72, s * 0.5); ctx.lineTo(s * 0.32, s * 0.8); ctx.stroke();
+  }), { pixelRatio: 2, sdf: true });
 }
 
 const z = (lo, hi) => ['interpolate', ['exponential', 1.5], ['zoom'], 1, lo, 7, hi];
@@ -85,12 +92,13 @@ const z = (lo, hi) => ['interpolate', ['exponential', 1.5], ['zoom'], 1, lo, 7, 
 export function setupLayers(map, { plates, volcanoesGJ }) {
   addImages(map);
   const src = (id, data = EMPTY) => map.addSource(id, { type: 'geojson', data });
-  ['sismo', 'vulcao', 'storm-track', 'storm-pts', 'incendio', 'cheia', 'seca', 'calor', 'ar', 'ondulacao', 'sel', 'rings', 'area', 'near', 'hist', 'isobars', 'pcenters', 'wind', 'sst-iso'].forEach((s) => src(`src-${s}`));
+  ['sismo', 'vulcao', 'storm-track', 'storm-pts', 'incendio', 'cheia', 'seca', 'calor', 'ar', 'ondulacao', 'sel', 'rings', 'area', 'near', 'hist', 'isobars', 'pcenters', 'wind', 'sst-iso', 'stream'].forEach((s) => src(`src-${s}`));
   src('src-holo', volcanoesGJ);
   src('src-plates', plates.lines);
   const dayA = new Date(Date.now() - 86400e3).toISOString().slice(0, 10);
   const dayB = new Date().toISOString().slice(0, 10);
   map.addSource('fires-d0', { type: 'raster', tiles: [URLS.firesWms(dayA)], tileSize: 256, maxzoom: 9, attribution: 'Focos de incêndio: NASA FIRMS / VIIRS NOAA-20' });
+  map.addSource('wind-field', { type: 'raster', tiles: [fieldTiles()], tileSize: 256, maxzoom: 7 });
   map.addSource('sst-anom', { type: 'raster', tiles: [URLS.sstAnom], tileSize: 256, maxzoom: 6, attribution: 'Anomalia da temperatura do mar: NASA GHRSST MUR25 (GIBS)' });
   map.addSource('rain-sat', { type: 'raster', tiles: [URLS.imerg.replace('https://', 'chuvasat://')], tileSize: 256, maxzoom: 6, attribution: 'Chuva por satélite: NASA GPM IMERG (GIBS)' });
   map.addSource('sst', { type: 'raster', tiles: [URLS.sst], tileSize: 256, maxzoom: 7, attribution: 'Temperatura do mar: NASA GHRSST MUR (GIBS)' });
@@ -115,6 +123,9 @@ export function setupLayers(map, { plates, volcanoesGJ }) {
   // Focos de incêndio por satélite
   add({ id: 'fires-d0', type: 'raster', source: 'fires-d0', paint: { 'raster-opacity': 0.75, 'raster-fade-duration': 0 } });
   add({ id: 'fires-d1', type: 'raster', source: 'fires-d1', paint: { 'raster-opacity': 0.95, 'raster-fade-duration': 0 } });
+  // Cores da velocidade do vento (por baixo da chuva)
+  add({ id: 'wind-field', type: 'raster', source: 'wind-field', layout: { visibility: 'none' },
+    paint: { 'raster-opacity': 1, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } });
   // Chuva por satélite (GPM IMERG)
   add({ id: 'rain-sat', type: 'raster', source: 'rain-sat', layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.9, 'raster-fade-duration': 0 } });
 
@@ -145,6 +156,17 @@ export function setupLayers(map, { plates, volcanoesGJ }) {
   add({ id: 'isobars-label', type: 'symbol', source: 'src-isobars', filter: ['==', ['%', ['get', 'hpa'], 8], 0], layout: {
     visibility: 'none', 'symbol-placement': 'line', 'symbol-spacing': 280, 'text-field': ['to-string', ['get', 'hpa']], 'text-font': ['Noto Sans Regular'], 'text-size': 10,
   }, paint: { 'text-color': '#e2e8f0', 'text-halo-color': '#0b1220', 'text-halo-width': 1.3 } });
+  // Linhas de corrente (brancas, mais grossas onde sopra mais) com pontas de seta
+  add({ id: 'stream-lines', type: 'line', source: 'src-stream', layout: { visibility: 'none', 'line-cap': 'round', 'line-join': 'round' }, paint: {
+    'line-color': '#ffffff',
+    'line-opacity': ['interpolate', ['linear'], ['get', 'ws'], 0, 0.35, 30, 0.6, 70, 0.9],
+    'line-width': ['interpolate', ['linear'], ['get', 'ws'], 0, 0.6, 30, 1.1, 60, 1.7, 100, 2.4],
+  } });
+  add({ id: 'stream-arrows', type: 'symbol', source: 'src-stream', filter: ['get', 'arrow'], layout: {
+    visibility: 'none', 'symbol-placement': 'line-center', 'icon-image': 'chevron', 'icon-allow-overlap': true, 'icon-ignore-placement': true,
+    'icon-rotation-alignment': 'map', 'icon-keep-upright': false,
+    'icon-size': ['interpolate', ['linear'], ['get', 'ws'], 0, 0.28, 40, 0.4, 90, 0.55],
+  }, paint: { 'icon-color': '#ffffff', 'icon-opacity': ['interpolate', ['linear'], ['get', 'ws'], 0, 0.45, 40, 0.85] } });
   add({ id: 'wind', type: 'symbol', source: 'src-wind', layout: {
     visibility: 'none', 'icon-image': 'arrow', 'icon-allow-overlap': true, 'icon-rotation-alignment': 'map',
     'icon-rotate': ['+', ['get', 'wd'], 180], 'icon-size': ['interpolate', ['linear'], ['get', 'ws'], 0, 0.22, 30, 0.45, 80, 0.85],
@@ -369,10 +391,19 @@ export function setHistory(map, quakes) {
 }
 
 export function setContextVisible(map, name, on, mode = '_') {
-  for (const [m, ids] of Object.entries(CONTEXT_LAYERS[name] ?? {})) {
-    const show = on && (m === '_' || m === mode);
-    for (const id of ids) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', show ? 'visible' : 'none');
+  const groups = CONTEXT_LAYERS[name] ?? {};
+  const show = new Set(on ? [...(groups._ ?? []), ...(groups[mode] ?? [])] : []);
+  for (const id of new Set(Object.values(groups).flat())) {
+    if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', show.has(id) ? 'visible' : 'none');
   }
+}
+
+export function setStreamlines(map, fcLines) {
+  map.getSource('src-stream').setData(fcLines);
+}
+
+export function refreshWindField(map) {
+  map.getSource('wind-field')?.setTiles([fieldTiles()]);
 }
 
 export function setWindArrows(map, fcArrows) {

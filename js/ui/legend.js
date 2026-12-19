@@ -1,6 +1,7 @@
 import { BOUNDARY } from '../explain/tectonics.js';
 import { EAQI_LEVELS } from '../lib/aqi.js';
 import { RAIN_RAMP, SNOW_RAMP, rampCSS } from './raincolors.js';
+import { WIND_RAMP } from './windfield.js';
 
 const row = (items) => `<div class="lg-row">${items.map(([c, t]) => `<i style="background:${c}"></i>${t}`).join(' ')}</div>`;
 
@@ -13,7 +14,11 @@ export function renderLegend(el, { on, plates, ctx = {}, mode = {}, rainTime = n
     parts.push(`<div class="lg"><b>〽️ Pressão ao nível do mar</b>Linhas = isóbaras (de 4 em 4 hPa)<br><span style="color:#60a5fa;font-weight:700">A</span> anticiclone · <span style="color:#f87171;font-weight:700">B</span> depressão${gfs ? `<div>${gfs.slice(3)}</div>` : ''}</div>`);
   }
   if (ctx.vento) {
-    parts.push(`<div class="lg"><b>🌬️ Vento a 10 m</b>${mode.vento === 'setas' ? 'Setas = para onde sopra' : 'Partículas a seguir o vento'}<div class="lg-bar" style="background:linear-gradient(90deg,#e0f2fe,#8be9fd,#facc15,#fb923c,#ef4444,#d946ef)"></div><div class="lg-ends"><span>0</span><span>40</span><span>90+ km/h</span></div></div>`);
+    if (mode.vento === 'setas') {
+      parts.push('<div class="lg"><b>🌬️ Vento a 10 m</b>Setas = para onde sopra · cor = velocidade<div class="lg-bar" style="background:linear-gradient(90deg,#e0f2fe,#8be9fd,#facc15,#fb923c,#ef4444,#d946ef)"></div><div class="lg-ends"><span>0</span><span>40</span><span>90+ km/h</span></div></div>');
+    } else {
+      parts.push(`<div class="lg"><b>🌬️ Vento a 10 m</b>${mode.vento === 'anim' ? 'Partículas brancas a seguir o vento' : 'Linhas = caminho do vento (› indica o sentido)'} · cores = força<div class="lg-bar" style="background:${rampCSS(WIND_RAMP)}"></div><div class="lg-ends"><span>calmo</span><span>35</span><span>65</span><span>110 km/h</span></div></div>`);
+    }
   }
   if (ctx.chuva) {
     parts.push(mode.chuva === 'radar'

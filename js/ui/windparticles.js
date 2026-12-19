@@ -1,7 +1,8 @@
 // Vento animado: partículas que seguem o vento por cima do mapa (como no Windy / earth.nullschool).
 // Desenho num <canvas> 2D sobreposto; cada partícula avança alguns píxeis por fotograma na direção do vento.
 
-const COLORS = ['rgba(224,242,254,ALPHA)', 'rgba(139,233,253,ALPHA)', 'rgba(250,204,21,ALPHA)', 'rgba(251,146,60,ALPHA)', 'rgba(239,68,68,ALPHA)', 'rgba(217,70,239,ALPHA)'];
+// Partículas brancas (a velocidade vê-se nas cores do campo por baixo); mais opacas onde o vento é forte.
+const COLORS = [0.35, 0.5, 0.65, 0.8, 0.9, 1].map((a) => `rgba(255,255,255,${a})`);
 const BREAKS = [3, 7, 12, 17, 24]; // m/s → classes de cor (≈ 11, 25, 43, 61, 86 km/h)
 const R = Math.PI / 180;
 
@@ -144,6 +145,6 @@ export class WindParticles {
     }
     ctx.lineWidth = 1.3 * dpr;
     ctx.lineCap = 'round';
-    paths.forEach((path, k) => { ctx.strokeStyle = COLORS[k].replace('ALPHA', '0.9'); ctx.stroke(path); });
+    paths.forEach((path, k) => { ctx.strokeStyle = COLORS[k]; ctx.stroke(path); });
   }
 }
