@@ -120,9 +120,9 @@ export const STORIES = [
     steps: [
       { title: 'Nascem longe, em tempestades', view: { center: [-25, 47], zoom: 2.8 }, layers: ['ondulacao'], ctx: { pressao: true, vento: 'anim' },
         text: 'No inverno, as grandes depressões do Atlântico Norte geram ondas enormes que viajam milhares de quilómetros até à costa portuguesa, já como [[ondulação]].' },
-      { title: 'O Canhão da Nazaré', view: { center: [-9.3, 39.6], zoom: 7.5 }, layers: ['ondulacao'],
+      { title: 'O Canhão da Nazaré', view: { center: [-9.3, 39.6], zoom: 7.5 }, layers: [], ctx: { fundo: true },
         text: 'Em frente à Nazaré há um desfiladeiro submarino, o Canhão da Nazaré, com mais de 200 km de comprimento e até cerca de 5 km de profundidade, que chega muito perto da praia.' },
-      { title: 'O canhão junta a energia', view: { center: [-9.08, 39.61], zoom: 9 }, layers: ['ondulacao'],
+      { title: 'O canhão junta a energia', view: { center: [-9.15, 39.6], zoom: 8.6 }, layers: [], ctx: { fundo: true },
         text: 'Sobre o canhão a água é muito funda e as ondas andam mais depressa; dos lados é menos funda, elas abrandam e dobram. As duas partes voltam a juntar-se em frente à Praia do Norte e somam-se — e assim nascem ondas com mais de 20 metros.' },
       { title: 'Período longo, mais energia', view: { center: [-14, 40], zoom: 4.5 }, layers: ['ondulacao'],
         text: 'As ondas vindas de tempestades distantes têm [[período da onda|períodos]] longos (15 a 20 segundos) e transportam muita energia. Toca no mar ao largo de Portugal para ver a altura e o período das ondas de hoje.' },

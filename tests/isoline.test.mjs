@@ -37,6 +37,7 @@ test('fontes: só as dos dados visíveis, agrupadas, e nunca o nome da app', () 
   const h = fontesLinha(fontesFor({ on: new Set(['incendio', 'vulcao']), ctx: { chuva: true }, mode: { chuva: 'sat' } }), ' · ');
   assert.match(h, /^NASA \(EONET, FIRMS, GPM IMERG, Blue Marble\) · GDACS · Smithsonian Global Volcanism Program · © OpenStreetMap$/);
   assert.ok(!/pulso/i.test(f + g + h));
+  assert.equal(fontesLinha(fontesFor({ ctx: { fundo: true } })), 'EMODnet Bathymetry; NASA Blue Marble; © OpenStreetMap');
 });
 
 test('categorias: previsão (só modelo), tempo (agora em Portugal), análise (o resto)', () => {
@@ -147,6 +148,7 @@ test('subtítulo dos diapositivos a partir dos dados no mapa', () => {
   assert.equal(descreverDados({ on: ['sismo', 'vulcao'], plates: true, ctx: {}, rangeLabel: 'últimos 30 dias' }), 'Sismos de magnitude 2,5 ou mais · últimos 30 dias');
   assert.equal(descreverDados({ on: [], ctx: { pressao: true, vento: true }, meteoValid: Date.parse('2026-12-19T12:00:00Z') }), 'Pressão e vento · NOAA, 19 dez, 12h UTC');
   assert.equal(descreverDados({ on: ['incendio'], ctx: {} }), 'Focos de incêndio vistos por satélite');
+  assert.equal(descreverDados({ on: [], ctx: { fundo: true } }), 'Profundidade do fundo do mar');
 });
 
 test('histórias para a isoline: linhas curtas, só com números dos textos, e passos de aula fora', () => {

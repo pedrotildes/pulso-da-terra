@@ -51,6 +51,12 @@ export function legendBlocks({ on, plates, ctx = {}, mode = {}, rainTime = null,
         bars: [{ colors: ['#2b1b7a', '#1f6fd1', '#23c4c4', '#9fe05b', '#f4d03f', '#f08a24', '#c2185b'], ends: ['frio', 'quente'] }],
         keys: [['#ff2e63', '━', '26,5 °C: mínimo para nascer um ciclone tropical']] });
   }
+  if (ctx.fundo) {
+    // cores da escala oficial do EMODnet (estilo «Atlas», não linear)
+    B.push({ title: '⚓ Fundo do mar — profundidade',
+      bars: [{ colors: ['#eef7ff', '#b6dbfe', '#90bef4', '#7cace5', '#5e98d0'], ends: ['0 m', '120', '1300', '4000', '6000 m'] }],
+      note: 'Escala não linear · relevo sombreado · EMODnet Bathymetry' });
+  }
   if (on.has('sismo')) {
     B.push({ title: '🫨 Sismos — profundidade', swatches: [['#ffe08a', '0–35 km'], ['#ff6b6b', '70'], ['#c04cfd', '300'], ['#6d6bff', '650+']],
       note: 'Tamanho = magnitude · mais brilhante = mais recente' });

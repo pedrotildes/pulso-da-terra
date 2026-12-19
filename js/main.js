@@ -51,7 +51,7 @@ const state = {
   cursor: Date.now(),
   selected: null,
   ringsOn: true,
-  ctx: { pressao: false, vento: false, chuva: false, sst: false },
+  ctx: { pressao: false, vento: false, chuva: false, sst: false, fundo: false },
   ctxMode: { vento: 'linhas', chuva: 'sat', sst: 'temp' },
   meteo: null,
   waves: null, // grelha de ondas da NOAA (GFS-Wave)
@@ -213,6 +213,7 @@ const ctxLoaders = {
     centers.forEach((e) => state.byId.set(e.id, e));
     setPressureData(map, built, centers);
   },
+  async fundo() {}, // só mosaicos (EMODnet): nada para carregar
   async sst() {
     const marine = await loadWaves(state.static.grid.ocean); // temperatura do mar nos pontos da Open-Meteo
     const pts = marine.filter((e) => e.extra?.sst != null).map((e) => ({ lat: e.lat, lon: e.lon, sst: e.extra.sst }));
@@ -898,6 +899,7 @@ async function boot() {
           chuva: state.ctxMode.chuva === 'radar' ? ['Chuva agora', 'Radar de precipitação · RainViewer'] : ['A chuva vista do espaço', 'Satélites GPM · NASA'],
           pressao: ['Anticiclones e depressões', 'Pressão ao nível do mar · modelo GFS da NOAA'],
           sst: state.ctxMode.sst === 'anom' ? ['O mar mais quente (e mais frio) do que o normal', 'Anomalia da temperatura do mar · NASA'] : ['A temperatura do mar', 'Satélites · NASA GHRSST'],
+          fundo: ['O fundo do mar', 'Profundidade e relevo submarino · EMODnet Bathymetry'],
         };
         const [title, sub] = T[ctxOn[0]];
         return { title, sub: `${sub} · ${new Date().toLocaleDateString('pt-PT', { day: 'numeric', month: 'long' })}` };

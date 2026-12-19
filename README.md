@@ -65,6 +65,7 @@ Cloudflare Pages…). Não há chaves de API nem servidor próprio.
 | Pressão, vento e chuva prevista | NOAA GFS 1° (domínio público), via `tools/update_weather.py` |
 | Chuva observada | NASA GPM IMERG (GIBS) · radar RainViewer |
 | Temperatura do mar e anomalias | NASA GHRSST MUR / MUR25 (GIBS) · Open-Meteo Marine |
+| Fundo do mar (batimetria) | EMODnet Bathymetry, DTM 2020 (mosaicos já sombreados; fora da Europa, GEBCO). Crédito: «EMODnet Bathymetry Consortium (2020)» |
 | Avisos em Portugal | IPMA |
 | Placas tectónicas | PB2002 (Bird, 2003) |
 | Vulcões do Holocénico | Smithsonian Global Volcanism Program |

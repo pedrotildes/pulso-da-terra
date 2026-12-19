@@ -74,6 +74,7 @@ export function fontesFor({ on = new Set(), plates = false, ctx = {}, mode = {},
     add('NASA GHRSST MUR');
     if (mode.sst !== 'anom') add('Open-Meteo (CC BY 4.0)');
   }
+  if (ctx.fundo) add('EMODnet Bathymetry');
   add('NASA Blue Marble', '© OpenStreetMap');
   return L;
 }
@@ -216,6 +217,7 @@ export function descreverDados(x) {
   else if (ctx.vento) P.push('Vento a 10 m');
   if (ctx.chuva) P.push(mode.chuva === 'radar' ? 'Radar de chuva' : 'Chuva por satélite');
   if (ctx.sst) P.push(mode.sst === 'anom' ? 'Anomalia da temperatura do mar' : 'Temperatura do mar');
+  if (ctx.fundo) P.push('Profundidade do fundo do mar');
   if (x.plates && !on.has('sismo')) P.push('Placas tectónicas');
   let s = P.slice(0, 2).join(' · ');
   const t = ctx.pressao || ctx.vento ? x.meteoValid : on.has('ondulacao') && x.waveGrid ? x.waveValid : null;
@@ -250,7 +252,7 @@ export function semInstrucoes(t) {
 const TAGS = {
   sismo: ['#sismos'], vulcao: ['#vulcões'], tempestade: ['#ciclones'], incendio: ['#incêndios'], cheia: ['#cheias'],
   seca: ['#seca'], calor: ['#temperatura'], ar: ['#qualidadedoar'], ondulacao: ['#ondulação', '#mar'],
-  vento: ['#vento'], pressao: ['#meteorologia'], chuva: ['#chuva'], sst: ['#oceano'], plates: ['#placastectónicas'],
+  vento: ['#vento'], pressao: ['#meteorologia'], chuva: ['#chuva'], sst: ['#oceano'], plates: ['#placastectónicas'], fundo: ['#oceano'],
 };
 
 const LAYER_ALT = {
@@ -264,6 +266,7 @@ const LAYER_ALT = {
   vulcao: 'os vulcões ativos (triângulos)', tempestade: 'os ciclones tropicais e os seus trajetos', incendio: 'os focos de incêndio vistos por satélite',
   cheia: 'as cheias em curso', seca: 'as secas em curso', calor: 'a temperatura face ao normal', ar: 'a qualidade do ar nas cidades',
   plates: 'as fronteiras das placas tectónicas',
+  fundo: 'a profundidade do fundo do mar (azul mais escuro, mais fundo), com o relevo submarino sombreado',
 };
 
 const fmtData = (t) => new Date(t).toLocaleString('pt-PT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }).replace(/(\d{2}):(\d{2})$/, '$1h$2').replace(/h00$/, 'h') + ' UTC';

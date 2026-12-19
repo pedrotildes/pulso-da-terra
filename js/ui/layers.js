@@ -44,6 +44,7 @@ export const CONTEXT_LAYERS = {
   vento: { linhas: ['wind-field', 'stream-lines', 'stream-arrows'], anim: ['wind-field'], setas: ['wind'] },
   chuva: { sat: [], radar: [] }, // animações próprias (radar.js); 'rain-sat' (média diária) só como recurso
   sst: { temp: ['sst-raster', 'sst-iso', 'sst-iso-label'], anom: ['sst-anom'] },
+  fundo: { _: ['fundo-raster'] },
 };
 
 export const INTERACTIVE = ['pcenters', 'sismo', 'holo', 'vulcao', 'storm-pts', 'storm-track', 'incendio', 'cheia', 'seca', 'calor-field', 'calor-wave', 'ar', 'ondulacao'];
@@ -104,11 +105,14 @@ export function setupLayers(map, { plates, volcanoesGJ }) {
   map.addSource('sst-anom', { type: 'raster', tiles: [URLS.sstAnom], tileSize: 256, maxzoom: 6, attribution: 'Anomalia da temperatura do mar: NASA GHRSST MUR25 (GIBS)' });
   map.addSource('rain-sat', { type: 'raster', tiles: [URLS.imerg.replace('https://', 'chuvasat://')], tileSize: 256, maxzoom: 6, attribution: 'Chuva por satélite: NASA GPM IMERG (GIBS)' });
   map.addSource('sst', { type: 'raster', tiles: [URLS.sst], tileSize: 256, maxzoom: 7, attribution: 'Temperatura do mar: NASA GHRSST MUR (GIBS)' });
+  // Fundo do mar: batimetria do EMODnet (DTM 2020; fora da Europa, GEBCO), já com relevo sombreado
+  map.addSource('fundo', { type: 'raster', tiles: [URLS.fundo], tileSize: 256, maxzoom: 12, attribution: 'Batimetria: EMODnet Bathymetry Consortium (2020)' });
   map.addSource('fires-d1', { type: 'raster', tiles: [URLS.firesWms(dayB)], tileSize: 256, maxzoom: 9 });
 
   const add = (l) => map.addLayer({ ...l, layout: { visibility: 'visible', ...(l.layout || {}) } });
 
   // Temperatura da superfície do mar (imagem de satélite)
+  add({ id: 'fundo-raster', type: 'raster', source: 'fundo', layout: { visibility: 'none' }, paint: { 'raster-opacity': 1, 'raster-fade-duration': 0 } });
   add({ id: 'sst-raster', type: 'raster', source: 'sst', layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.8, 'raster-fade-duration': 0 } });
   add({ id: 'sst-anom', type: 'raster', source: 'sst-anom', layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.85, 'raster-fade-duration': 0 } });
   // Calor e frio (campo de anomalias)
