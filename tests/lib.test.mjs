@@ -94,3 +94,15 @@ test('detectWave: 3 dias seguidos ≥ +5 °C é vaga de calor; 2 não; frio sim�
   assert.equal(cold.run, 4);
   near(cold.peak, -8, 0.6);
 });
+
+test('armazenamento seguro: não rebenta quando o Safari bloqueia o localStorage', async () => {
+  const { getItem, setItem } = await import('../js/lib/store.js');
+  const desc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('SecurityError'); } });
+  try {
+    assert.equal(getItem('x', 'padrão'), 'padrão');
+    assert.doesNotThrow(() => setItem('x', '1'));
+  } finally {
+    if (desc) Object.defineProperty(globalThis, 'localStorage', desc); else delete globalThis.localStorage;
+  }
+});

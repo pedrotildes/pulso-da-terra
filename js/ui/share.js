@@ -39,17 +39,24 @@ export function writeHash(hash) {
 }
 
 /** Copia o endereço atual; devolve true se conseguiu. */
-export async function copyLink(text = location.href) {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
+// A cópia começa logo (de forma síncrona) para o Safari a aceitar como parte do toque.
+export function copyLink(text = location.href) {
+  const legacy = () => {
     const ta = document.createElement('textarea');
     ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
     document.body.appendChild(ta);
     ta.select();
-    const ok = document.execCommand?.('copy');
+    ta.setSelectionRange(0, text.length);
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { /* sem suporte */ }
     ta.remove();
-    return !!ok;
+    return ok;
+  };
+  if (navigator.clipboard?.writeText) {
+    return navigator.clipboard.writeText(text).then(() => true, () => legacy());
   }
+  return Promise.resolve(legacy());
 }

@@ -11,6 +11,29 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.css">
   <link rel="stylesheet" href="css/app.css">
+  <script>
+    // Compatibilidade com Safari/iOS mais antigos (Array.prototype.at só existe a partir do iOS 15.4).
+    if (!Array.prototype.at) {
+      Object.defineProperty(Array.prototype, 'at', {
+        value: function (n) { n = Math.trunc(n) || 0; if (n < 0) n += this.length; return this[n]; },
+        writable: true, configurable: true,
+      });
+    }
+    // Se algo falhar antes de a app arrancar, mostra o erro no ecrã de carregamento (ajuda a diagnosticar no telemóvel).
+    window.__erros = [];
+    function mostrarErro(msg) {
+      window.__erros.push(msg);
+      var l = document.getElementById('loader-msg');
+      var v = navigator.userAgent.match(/OS [\d_]+|Version\/[\d.]+|Chrome\/[\d]+/g);
+      if (l && !window.pulsoReady) l.textContent = 'Algo correu mal: ' + window.__erros[0] + (v ? ' · ' + v.join(' ').replace(/_/g, '.') : '');
+    }
+    window.addEventListener('error', function (e) {
+      mostrarErro((e.message || 'erro') + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : ''));
+    });
+    window.addEventListener('unhandledrejection', function (e) {
+      mostrarErro(String((e.reason && e.reason.message) || e.reason));
+    });
+  </script>
 </head>
 <body>
   <div id="map" aria-label="Mapa-mundo interativo"></div>
@@ -132,6 +155,13 @@
   <script src="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js"></script>
   <script type="module" src="js/main.js"></script>
   <script>
+    // Sem WebGL 2 não há globo 3D: avisa logo.
+    (function () {
+      var c = document.createElement('canvas');
+      if (!(c.getContext && c.getContext('webgl2'))) {
+        mostrarErro('este browser não suporta WebGL 2, necessário para o globo 3D. Atualiza o sistema/browser ou experimenta outro browser');
+      }
+    })();
     // Se algum ficheiro falhar a carregar (ligação instável), avisa em vez de ficar em branco.
     setTimeout(function () {
       if (window.pulsoBooted) return;

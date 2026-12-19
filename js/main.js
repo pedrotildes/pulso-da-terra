@@ -30,6 +30,7 @@ import { renderLegend } from './ui/legend.js';
 import { StoryPlayer, storiesDrawerHTML } from './ui/story.js';
 import { readHash, buildHash, writeHash, copyLink } from './ui/share.js';
 import { buildToday, todayHTML, todayText, todayPNG } from './ui/today.js';
+import { getItem } from './lib/store.js';
 
 const $ = (id) => document.getElementById(id);
 const NEAR_KM = 300;
@@ -191,11 +192,8 @@ function setContext(name, on, mode) {
 }
 
 // ───────────── Ligações partilháveis (#...) ─────────────
-function syncHash() {
-  clearTimeout(syncHash.t);
-  syncHash.t = setTimeout(() => {
-    if (!hashReady || !map || !touched) return;
-    writeHash(buildHash({
+function currentHash() {
+  return buildHash({
       story: player?.active ? player.story.id : null,
       step: player?.i ?? 0,
       eventId: state.selected?.cat ? state.selected.id : null,
@@ -204,8 +202,28 @@ function syncHash() {
       ctx: Object.keys(state.ctx).filter((k) => state.ctx[k]).map((k) => (state.ctxMode[k] && state.ctxMode[k] !== DEFAULT_MODE[k] ? `${k}:${state.ctxMode[k]}` : k)),
       plates: state.plates && !state.platesAuto,
       range: timeline.range,
-    }));
+  });
+}
+
+function syncHash() {
+  clearTimeout(syncHash.t);
+  syncHash.t = setTimeout(() => {
+    if (!hashReady || !map || !touched) return;
+    writeHash(currentHash());
   }, 250);
+}
+
+/** Partilha (telemóvel: folha de partilha do sistema) ou copia o link. Tem de correr dentro do toque. */
+function shareLink(title) {
+  const url = location.href;
+  const mobile = window.matchMedia?.('(pointer: coarse)').matches;
+  if (mobile && navigator.share) {
+    navigator.share({ title: title || 'Pulso da Terra', url }).catch((e) => {
+      if (e?.name !== 'AbortError') copyLink(url).then((ok) => toast(ok ? '🔗 Link copiado.' : 'Não foi possível partilhar o link.'));
+    });
+    return;
+  }
+  copyLink(url).then((ok) => toast(ok ? '🔗 Link copiado: quem o abrir vê exatamente isto.' : 'Não foi possível copiar o link.'));
 }
 
 async function openEventById(id) {
@@ -543,6 +561,7 @@ async function boot() {
     loader('Não foi possível iniciar o mapa. Verifica a ligação à Internet e recarrega a página.');
     return;
   }
+  window.pulsoReady = true;
   loader('A recolher sismos, vulcões, tempestades e incêndios…');
   setTimeout(() => loader(null, true), 9000);
   setupLayers(map, { plates: state.static.plates, volcanoesGJ: volcanoesGeoJSON(state.static.volcanoes) });
@@ -599,9 +618,10 @@ async function boot() {
     if (b) return select(state.byId.get(b.dataset.ev));
     if (e.target.closest('[data-share]')) {
       hashReady = true;
+      touched = true;
       clearTimeout(syncHash.t);
-      syncHash();
-      setTimeout(async () => toast((await copyLink()) ? '🔗 Link copiado: quem o abrir vê este mesmo evento.' : 'Não foi possível copiar o link.'), 300);
+      writeHash(currentHash());
+      shareLink(state.selected?.title);
       return;
     }
     const h = e.target.closest('[data-hist]');
@@ -647,7 +667,7 @@ async function boot() {
     if (td && openToday.summary) {
       if (td.dataset.today === 'text') toast((await copyLink(todayText(openToday.summary))) ? '📋 Resumo copiado.' : 'Não foi possível copiar.');
       else {
-        const blob = await todayPNG(openToday.summary, localStorage.getItem('pulso-sign') || '');
+        const blob = await todayPNG(openToday.summary, getItem('pulso-sign'));
         const a = document.createElement('a');
         a.download = `hoje-no-planeta-${new Date().toISOString().slice(0, 10)}.png`;
         a.href = URL.createObjectURL(blob);
@@ -711,10 +731,10 @@ async function boot() {
   player = new StoryPlayer($('story'), {
     onStep: (story, step) => applyStoryStep(story, step),
     onExit: () => syncHash(),
-    onShare: async () => {
+    onShare: () => {
       clearTimeout(syncHash.t);
       writeHash(buildHash({ story: player.story.id, step: player.i }));
-      toast((await copyLink()) ? '🔗 Link copiado: abre esta história neste passo.' : 'Não foi possível copiar o link.');
+      shareLink(`${player.story.title} — Pulso da Terra`);
     },
   });
   ['mousedown', 'touchstart', 'wheel'].forEach((t) => map.on(t, () => { touched = true; }));

@@ -1,4 +1,5 @@
 import { CREDITS } from '../config.js';
+import { getItem, setItem } from '../lib/store.js';
 
 const FORMATS = { '1:1': [1080, 1080], '4:5': [1080, 1350], '9:16': [1080, 1920], '16:9': [1920, 1080] };
 const $ = (id) => document.getElementById(id);
@@ -13,7 +14,7 @@ const $ = (id) => document.getElementById(id);
 export function initCapture({ map, getDefaults, getLegend, getOverlays, onEnter, getCanvases = () => [] }) {
   const ui = $('capture-ui'), frame = $('capture-frame');
   const fmtSel = $('cap-format'), tIn = $('cap-title'), sIn = $('cap-sub'), signIn = $('cap-sign'), legendChk = $('cap-legend');
-  signIn.value = localStorage.getItem('pulso-sign') || '';
+  signIn.value = getItem('pulso-sign');
 
   const dims = () => FORMATS[fmtSel.value];
   function layout() {
@@ -43,7 +44,7 @@ export function initCapture({ map, getDefaults, getLegend, getOverlays, onEnter,
 
   [fmtSel, tIn, sIn].forEach((el) => el.addEventListener('input', layout));
   window.addEventListener('resize', () => { if (!ui.hidden) layout(); });
-  signIn.addEventListener('input', () => localStorage.setItem('pulso-sign', signIn.value));
+  signIn.addEventListener('input', () => setItem('pulso-sign', signIn.value));
   $('cap-exit').addEventListener('click', exit);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !ui.hidden) exit(); });
 
