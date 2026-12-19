@@ -8,6 +8,7 @@ import { buildPressure, buildPressureFromGrid, buildIsotherm, pressurePoints, PR
 import { loadGFS, gridFromSamples } from './data/gfs.js';
 import { windArrows } from './lib/windarrows.js';
 import { WindParticles } from './ui/windparticles.js';
+import { registerRainProtocols } from './ui/raincolors.js';
 import { RasterLoop, radarFrames, imergFrames } from './ui/radar.js';
 import { loadIpmaWarnings } from './data/ipma.js';
 import { fetchJSON } from './data/fetch.js';
@@ -364,6 +365,9 @@ function render() {
   }
   if (!wantSat && satRain.timer) satRain.stop();
   map.setLayoutProperty('rain-sat', 'visibility', wantSat && state.rainSatDaily ? 'visible' : 'none');
+  // Com a chuva ligada, o fundo fica mais escuro e menos saturado para os tons frios se destacarem.
+  map.setPaintProperty('bluemarble', 'raster-brightness-max', state.ctx.chuva ? 0.45 : 0.62);
+  map.setPaintProperty('bluemarble', 'raster-saturation', state.ctx.chuva ? -0.4 : -0.12);
   refreshSidebar();
   drawLegend();
   timeline.setTimes([...state.events.sismo, ...state.events.tempestade, ...state.events.vulcao].map((e) => e.time));
@@ -553,6 +557,7 @@ async function boot() {
   const clock = () => { $('live-clock').textContent = new Date().toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' }); };
   clock(); setInterval(clock, 30e3);
 
+  registerRainProtocols();
   loader('A preparar o globo e as placas tectónicas…');
   try {
     [map, state.static] = await Promise.all([createMap('map'), loadStatic()]);
@@ -568,9 +573,9 @@ async function boot() {
   particles = new WindParticles(map);
   const onRainFrame = (t) => { state.rainTime = t; drawLegend(); };
   // O radar é regional: só aparece a partir do zoom 3 (evita pedir imagens de zonas sem radares).
-  radar = new RasterLoop(map, { prefix: 'radar', loadFrames: () => radarFrames(8), onFrame: onRainFrame, maxzoom: 7, minzoom: 3,
+  radar = new RasterLoop(map, { prefix: 'radar', loadFrames: () => radarFrames(8), onFrame: onRainFrame, maxzoom: 7, minzoom: 3, opacity: 1,
     attribution: '<a href="https://www.rainviewer.com/" target="_blank" rel="noopener">Weather data by RainViewer</a>' });
-  satRain = new RasterLoop(map, { prefix: 'imerg', loadFrames: () => imergFrames(6), onFrame: onRainFrame, maxzoom: 8, interval: 800, opacity: 0.9,
+  satRain = new RasterLoop(map, { prefix: 'imerg', loadFrames: () => imergFrames(6), onFrame: onRainFrame, maxzoom: 8, interval: 800, opacity: 1,
     refreshMs: 30 * 60e3, attribution: 'Chuva por satélite: NASA GPM IMERG (GIBS)' });
   map.on('moveend', updateWindArrows);
   storms = new StormMarkers(map, (e) => select(e));

@@ -1,5 +1,6 @@
 import { BOUNDARY } from '../explain/tectonics.js';
 import { EAQI_LEVELS } from '../lib/aqi.js';
+import { RAIN_RAMP, SNOW_RAMP, rampCSS } from './raincolors.js';
 
 const row = (items) => `<div class="lg-row">${items.map(([c, t]) => `<i style="background:${c}"></i>${t}`).join(' ')}</div>`;
 
@@ -16,8 +17,8 @@ export function renderLegend(el, { on, plates, ctx = {}, mode = {}, rainTime = n
   }
   if (ctx.chuva) {
     parts.push(mode.chuva === 'radar'
-      ? `<div class="lg"><b>🌧️ Radar de chuva</b>Últimos ~80 min, a cada 10 min${rainTime ? ` · <b style="display:inline;color:#8be9fd">${fmtUTC(rainTime)}</b>` : ''}<div class="lg-bar" style="background:linear-gradient(90deg,#9ecae1,#3182bd,#31a354,#fec44f,#e6550d,#a50f15)"></div><div class="lg-ends"><span>fraca</span><span>forte</span></div><div>Só onde há radares — aproxima o mapa para o ver · RainViewer</div></div>`
-      : `<div class="lg"><b>🌧️ Chuva por satélite</b>${rainDaily ? 'Média do último dia disponível' : `NASA GPM IMERG, de meia em meia hora${rainTime ? ` · <b style="display:inline;color:#8be9fd">${new Date(rainTime).toLocaleString('pt-PT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</b>` : ''}`}<div class="lg-bar" style="background:linear-gradient(90deg,#00991a,#4ec300,#e6ec00,#ff8117,#ff1313,#b50000)"></div><div class="lg-ends"><span>chuva fraca</span><span>muito forte</span></div><div class="lg-bar" style="background:linear-gradient(90deg,#98f4f4,#6fbde2,#4f7ac7,#633ee5,#7a0ac1)"></div><div class="lg-ends"><span>neve fraca</span><span>forte</span></div><div>Os satélites demoram algumas horas a publicar os dados.</div></div>`);
+      ? `<div class="lg"><b>🌧️ Radar de chuva</b>Última hora, a cada 10 min${rainTime ? ` · <b style="display:inline;color:#8be9fd">${fmtUTC(rainTime)}</b>` : ''}<div class="lg-bar" style="background:${rampCSS(RAIN_RAMP)}"></div><div class="lg-ends"><span>fraca</span><span>1</span><span>10</span><span>60 mm/h</span></div><div>Só onde há radares — aproxima o mapa para o ver · RainViewer (não funciona em localhost)</div></div>`
+      : `<div class="lg"><b>🌧️ Chuva por satélite</b>${rainDaily ? 'Média do último dia disponível' : `NASA GPM IMERG, de meia em meia hora${rainTime ? ` · <b style="display:inline;color:#8be9fd">${new Date(rainTime).toLocaleString('pt-PT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</b>` : ''}`}<div class="lg-bar" style="background:${rampCSS(RAIN_RAMP)}"></div><div class="lg-ends"><span>chuva fraca</span><span>1</span><span>10</span><span>60 mm/h</span></div><div class="lg-bar" style="background:${rampCSS(SNOW_RAMP)}"></div><div class="lg-ends"><span>neve fraca</span><span>forte</span></div><div>Os satélites demoram algumas horas a publicar os dados.</div></div>`);
   }
   if (ctx.sst) {
     parts.push(mode.sst === 'anom'

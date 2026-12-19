@@ -92,7 +92,7 @@ export function setupLayers(map, { plates, volcanoesGJ }) {
   const dayB = new Date().toISOString().slice(0, 10);
   map.addSource('fires-d0', { type: 'raster', tiles: [URLS.firesWms(dayA)], tileSize: 256, maxzoom: 9, attribution: 'Focos de incêndio: NASA FIRMS / VIIRS NOAA-20' });
   map.addSource('sst-anom', { type: 'raster', tiles: [URLS.sstAnom], tileSize: 256, maxzoom: 6, attribution: 'Anomalia da temperatura do mar: NASA GHRSST MUR25 (GIBS)' });
-  map.addSource('rain-sat', { type: 'raster', tiles: [URLS.imerg], tileSize: 256, maxzoom: 6, attribution: 'Chuva por satélite: NASA GPM IMERG (GIBS)' });
+  map.addSource('rain-sat', { type: 'raster', tiles: [URLS.imerg.replace('https://', 'chuvasat://')], tileSize: 256, maxzoom: 6, attribution: 'Chuva por satélite: NASA GPM IMERG (GIBS)' });
   map.addSource('sst', { type: 'raster', tiles: [URLS.sst], tileSize: 256, maxzoom: 7, attribution: 'Temperatura do mar: NASA GHRSST MUR (GIBS)' });
   map.addSource('fires-d1', { type: 'raster', tiles: [URLS.firesWms(dayB)], tileSize: 256, maxzoom: 9 });
 

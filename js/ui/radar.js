@@ -10,11 +10,14 @@ const IMERG_WMS = (iso, size = 256, bbox = '{bbox-epsg-3857}') =>
 const WORLD = '-20037508,-20037508,20037508,20037508';
 
 /** Frames do radar RainViewer: [{tiles, time}] */
-export async function radarFrames(n = 8) {
+export async function radarFrames(n = 6) {
   const meta = await fetchJSON(URLS.rainviewer, { source: 'RainViewer', ttlMs: 5 * 60e3 });
   const past = (meta.radar?.past ?? []).slice(-n);
   if (!past.length) throw new Error('Radar indisponível de momento');
-  return past.map((f) => ({ tiles: `${meta.host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`, time: f.time * 1000 }));
+  // O RainViewer envia sempre o esquema «Universal Blue»; raincolors.js repinta-o em tons frios.
+  const host = meta.host.replace(/^https?:\/\//, '');
+  // Mosaicos de 512 px: 4 vezes menos pedidos (o RainViewer limita os pedidos por minuto e por rede).
+  return past.map((f) => ({ tiles: `chuvaradar://${host}${f.path}/512/{z}/{x}/{y}/2/1_0.png`, tileSize: 512, time: f.time * 1000 }));
 }
 
 /** Meias horas candidatas (mais recente primeiro), a partir de `lagH` horas atrás. */
@@ -32,7 +35,7 @@ export async function imergFrames(n = 6, now = Date.now()) {
       const b = r.ok ? await r.blob() : null;
       if (b && b.size > 1500) { // uma imagem vazia (ainda não publicada) tem poucas centenas de bytes
         return Array.from({ length: n }, (_, k) => t - (n - 1 - k) * 1800e3)
-          .map((time) => ({ tiles: IMERG_WMS(new Date(time).toISOString().slice(0, 19) + 'Z'), time }));
+          .map((time) => ({ tiles: IMERG_WMS(new Date(time).toISOString().slice(0, 19) + 'Z').replace('https://', 'chuvasat://'), time }));
       }
     } catch { /* tenta a meia hora anterior */ }
   }
@@ -54,7 +57,7 @@ export class RasterLoop {
     this.remove();
     frames.forEach((f, k) => {
       const id = `${this.prefix}-${k}`;
-      this.map.addSource(id, { type: 'raster', tiles: [f.tiles], tileSize: 256, maxzoom: this.maxzoom, attribution: k === 0 ? this.attribution : undefined });
+      this.map.addSource(id, { type: 'raster', tiles: [f.tiles], tileSize: f.tileSize ?? 256, maxzoom: this.maxzoom, attribution: k === 0 ? this.attribution : undefined });
       this.map.addLayer({ id, type: 'raster', source: id, minzoom: this.minzoom, paint: { 'raster-opacity': 0, 'raster-opacity-transition': { duration: 250 }, 'raster-fade-duration': 0 } }, 'plates-glow');
       this.ids.push(id);
     });

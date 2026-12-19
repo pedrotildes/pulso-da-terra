@@ -44,7 +44,7 @@ Cloudflare Pages…). Não há chaves de API nem servidor próprio.
 | **Histórico sísmico** — ao clicar num sismo: os maiores desde 1900 num raio de 300 km (marcados no mapa), «o mais forte desde…» e quantos sismos M ≥ 5 há por ano | `js/data/usgs.js`, `js/ui/panel.js` |
 | **Pressão** — isóbaras de 4 em 4 hPa a partir do modelo GFS da NOAA, centros A/B clicáveis (anticiclone/depressão com explicação) | `js/lib/contour.js`, `js/lib/isolines.js` |
 | **Vento** — partículas animadas (estilo Windy) ou setas cuja densidade se adapta ao zoom | `js/ui/windparticles.js`, `js/lib/windarrows.js` |
-| **Chuva** — satélite (NASA GPM IMERG, últimas 3 h disponíveis, animado) ou radar (RainViewer, últimos ~80 min, animado) | `js/ui/radar.js` |
+| **Chuva** — satélite (NASA GPM IMERG, últimas 3 h disponíveis, animado) ou radar (RainViewer, última hora, animado), ambos repintados na mesma escala de tons frios (verde → azul → violeta; neve a branco) | `js/ui/radar.js`, `js/ui/raincolors.js` |
 | **Temperatura do mar** — imagem de satélite da NASA e a linha dos 26,5 °C (mínimo para nascer um ciclone), ou as **anomalias** face ao normal | `js/ui/layers.js` |
 | **Histórias guiadas** — 6 percursos para a aula: Anel de Fogo, Açores, ciclones, queimadas em África, o tempo em Portugal, ondas da Nazaré | `js/stories.js`, `js/ui/story.js` |
 | **Links partilháveis** — o endereço guarda a vista, as camadas, o evento aberto ou o passo da história («🔗 Copiar link») | `js/ui/share.js` |
@@ -107,7 +107,8 @@ python3 tools/build_static_data.py all
 - **Publicação:** a GitHub Action `.github/workflows/pages.yml` corre os testes, descarrega os dados da NOAA e publica
   o site a cada envio para `main` e 4 vezes por dia. O GitHub desliga as tarefas agendadas de repositórios públicos sem
   atividade durante 60 dias — se o vento deixar de atualizar, basta fazer um envio ou reativar a Action no separador Actions.
-- **Radar RainViewer:** gratuito só para uso pessoal e educativo, com o crédito «Weather data by RainViewer».
+- **Radar RainViewer:** gratuito só para uso pessoal e educativo, com o crédito «Weather data by RainViewer». Recusa pedidos
+  feitos a partir de `localhost` (só funciona no site publicado) e limita a ~500 imagens por minuto por rede.
 - **Licença da Open-Meteo:** a API gratuita é só para uso não comercial. Calor e frio, qualidade do ar, ondulação,
   pressão e vento e «agora no local» usam-na. Para uso comercial é preciso um plano pago (ou retirar essas camadas).
 - **Turmas inteiras na mesma rede:** a Open-Meteo limita os pedidos por endereço IP (cerca de 10 000 por dia e 600 por

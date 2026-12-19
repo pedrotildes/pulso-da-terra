@@ -92,3 +92,31 @@ test('meias horas candidatas para a chuva por satélite', async () => {
   const hs = halfHours(now, 3.5, 3);
   assert.deepEqual(hs.map((t) => new Date(t).toISOString().slice(11, 16)), ['05:30', '05:00', '04:30']);
 });
+
+test('chuva em tons frios: radar e satélite usam a mesma escala', async () => {
+  const { dbzToRate, rampColor, RAIN_RAMP, SNOW_RAMP, recolorRadar, recolorImerg, imergLookup } = await import('../js/ui/raincolors.js');
+  const { IMERG_LIQUID, IMERG_FROZEN } = await import('../js/data/imerg-palette.js');
+  near(dbzToRate(20), 0.65, 0.05);
+  near(dbzToRate(40), 11.5, 0.3);
+  // as cores vão de verde (baixo) a violeta (alto): o azul cresce, o verde desce
+  const low = rampColor(RAIN_RAMP, 0.2), high = rampColor(RAIN_RAMP, 40);
+  assert.ok(low[1] > high[1] && high[2] > 200);
+  assert.deepEqual(rampColor(RAIN_RAMP, 0), [0, 0, 0, 0]);
+  // radar: a cor «Universal Blue» de 40 dBZ → cor da escala para ~11,5 mm/h; abaixo de 8 dBZ fica transparente
+  const { RADAR_UNIVERSAL_BLUE } = await import('../js/data/radar-palette.js');
+  const c40 = RADAR_UNIVERSAL_BLUE.find((e) => e[4] === 40), c5 = RADAR_UNIVERSAL_BLUE.find((e) => e[4] === 5);
+  const px = new Uint8ClampedArray([...c40.slice(0, 4), ...c5.slice(0, 4), 0, 0, 0, 0]);
+  recolorRadar(px);
+  const expect = rampColor(RAIN_RAMP, dbzToRate(40));
+  assert.deepEqual([...px.slice(0, 3)], expect.slice(0, 3).map(Math.round));
+  assert.equal(px[7], 0);
+  // satélite: uma cor exata da tabela da NASA dá a intensidade certa; neve usa a outra escala
+  const [r, g, b, rate] = IMERG_LIQUID[60];
+  assert.equal(imergLookup(r, g, b)[0], rate);
+  const [sr, sg, sb] = IMERG_FROZEN[30];
+  assert.equal(imergLookup(sr, sg, sb)[1], 1);
+  const sp = new Uint8ClampedArray([sr, sg, sb, 255]);
+  recolorImerg(sp);
+  assert.deepEqual([...sp.slice(0, 3)], rampColor(SNOW_RAMP, IMERG_FROZEN[30][3]).slice(0, 3).map(Math.round));
+  assert.equal(imergLookup(255, 0, 255), null); // cor estranha: ignorada
+});
