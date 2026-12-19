@@ -314,3 +314,4 @@ body.story-on #legend { display: none; }
 #toggle-vento.on { --c: #8be9fd; }
 #toggle-chuva.on { --c: #60a5fa; }
 .wind-canvas { position: absolute; top: 0; left: 0; pointer-events: none; }
+#loader-help { font-size: 14px; } #loader-help a { color: var(--accent2); }

@@ -21,11 +21,21 @@
     }
     // Se algo falhar antes de a app arrancar, mostra o erro no ecrã de carregamento (ajuda a diagnosticar no telemóvel).
     window.__erros = [];
+    function versaoBrowser() {
+      var v = navigator.userAgent.match(/OS [\d_]+|Version\/[\d.]+|Chrome\/[\d]+/g);
+      return v ? v.join(' ').replace(/_/g, '.') : '';
+    }
+    function mostrarAjuda() {
+      var h = document.getElementById('loader-help');
+      if (h) h.hidden = false;
+    }
     function mostrarErro(msg) {
       window.__erros.push(msg);
       var l = document.getElementById('loader-msg');
-      var v = navigator.userAgent.match(/OS [\d_]+|Version\/[\d.]+|Chrome\/[\d]+/g);
-      if (l && !window.pulsoReady) l.textContent = 'Algo correu mal: ' + window.__erros[0] + (v ? ' · ' + v.join(' ').replace(/_/g, '.') : '');
+      if (l && !window.pulsoReady && window.__erros.length === 1) {
+        l.textContent = 'Algo correu mal: ' + msg + ' · ' + versaoBrowser();
+        mostrarAjuda();
+      }
     }
     window.addEventListener('error', function (e) {
       mostrarErro((e.message || 'erro') + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : ''));
@@ -42,6 +52,7 @@
     <div class="loader-globe" aria-hidden="true"><span></span><span></span></div>
     <h2>Pulso da Terra</h2>
     <p id="loader-msg">A acordar o planeta…</p>
+    <p id="loader-help" hidden><a href="javascript:location.reload()">↻ Recarregar</a> · <a href="diagnostico.html">🩺 Diagnóstico</a></p>
   </div>
 
   <header id="brand">
@@ -153,7 +164,7 @@
   <div id="toast" role="status" hidden></div>
 
   <script src="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js"></script>
-  <script type="module" src="js/main.js"></script>
+  <script type="module" src="js/main.js" onerror="mostrarErro('não foi possível descarregar o código da app')"></script>
   <script>
     // Sem WebGL 2 não há globo 3D: avisa logo.
     (function () {
@@ -164,14 +175,11 @@
     })();
     // Se algum ficheiro falhar a carregar (ligação instável), avisa em vez de ficar em branco.
     setTimeout(function () {
-      if (window.pulsoBooted) return;
-      var msg = 'Não foi possível carregar a aplicação. Verifica a ligação e recarrega a página.';
+      if (window.pulsoBooted || window.__erros.length) return; // se já há um erro, mantém-no visível
       var l = document.getElementById('loader-msg');
-      if (l) { l.textContent = msg; return; }
-      var t = document.getElementById('toast');
-      t.textContent = msg;
-      t.hidden = false;
-    }, 12000);
+      if (l) l.textContent = 'A app está a demorar a carregar (ligação lenta?). Espera mais um pouco ou recarrega. · ' + versaoBrowser();
+      mostrarAjuda();
+    }, 20000);
   </script>
 </body>
 </html>

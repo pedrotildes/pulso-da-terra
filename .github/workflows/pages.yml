@@ -50,6 +50,14 @@ jobs:
           cp -r index.html diagnostico.html css js data _site/
           touch _site/.nojekyll
 
+      - name: Juntar a app num só ficheiro (mais rápido no telemóvel e sem versões misturadas em cache)
+        run: |
+          V="${GITHUB_SHA::8}"
+          npx --yes esbuild@0.25.10 js/main.js --bundle --format=esm --target=es2020,safari14 \
+            --minify --sourcemap --outfile=_site/js/app.js
+          sed -i "s#src=\"js/main.js\"#src=\"js/app.js?v=$V\"#; s#href=\"css/app.css\"#href=\"css/app.css?v=$V\"#" _site/index.html
+          grep -q "js/app.js?v=$V" _site/index.html
+
       - uses: actions/configure-pages@v6
 
       - uses: actions/upload-pages-artifact@v5
