@@ -56,14 +56,17 @@ button { font: inherit; color: inherit; cursor: pointer; }
 @keyframes ring { from { transform: scale(.75); opacity: 1; } to { transform: scale(1.35); opacity: 0; } }
 
 /* Barra lateral */
-#sidebar { position: fixed; top: 76px; left: 16px; width: 252px; max-height: calc(100vh - 180px); overflow: auto; z-index: 5;
+#sidebar { position: fixed; top: 76px; left: 16px; width: 252px; z-index: 5;
   padding: 10px; transition: transform .3s ease; scrollbar-width: thin; }
 #sidebar { background: var(--glass); border: 1px solid var(--line); border-radius: var(--radius); backdrop-filter: blur(14px); box-shadow: var(--shadow); }
 #sidebar.collapsed { transform: translateX(calc(-100% - 20px)); }
 #side-collapse { position: absolute; right: 6px; top: 6px; width: 26px; height: 26px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--muted); transition: all .2s; }
 #sidebar.collapsed #side-collapse { right: -40px; background: var(--glass); border-color: var(--line); color: var(--text); transform: rotate(180deg); }
 #sidebar { overflow: visible; }
-#layer-list { max-height: calc(100vh - 290px); overflow: auto; scrollbar-width: thin; }
+/* O conteúdo do menu desliza por dentro e acaba sempre acima da linha do tempo.
+   dvh = altura visível real (no iPhone, 100vh inclui a zona por trás das barras do Safari). */
+.side-scroll { max-height: calc(100vh - 186px); max-height: calc(100dvh - 186px - env(safe-area-inset-bottom));
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
 .side-title { font-size: 11px; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); margin: 6px 8px 6px; }
 .layer { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; margin: 2px 0; border-radius: 12px;
   border: 1px solid transparent; background: transparent; text-align: left; opacity: .55; transition: all .18s ease; }
@@ -134,7 +137,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .refq li { margin: 3px 0; }
 
 /* Linha do tempo */
-#timeline { position: fixed; left: 50%; transform: translateX(-50%); bottom: 16px; width: min(860px, calc(100vw - 32px)); z-index: 5;
+#timeline { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom)); width: min(860px, calc(100vw - 32px)); z-index: 5;
   display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: var(--glass); border: 1px solid var(--line); border-radius: 18px; backdrop-filter: blur(14px); box-shadow: var(--shadow); }
 .tl-ranges { display: flex; background: rgba(255,255,255,.05); border-radius: 10px; padding: 3px; }
 .tl-ranges button { border: 0; background: transparent; padding: 6px 10px; border-radius: 8px; font-size: 12px; color: var(--muted); white-space: nowrap; }
@@ -229,7 +232,10 @@ body.capture .maplibregl-ctrl-bottom-right, body.capture .maplibregl-ctrl-top-ri
   #brand p { display: none; }
   #toolbar { top: auto; bottom: 92px; right: 10px; flex-direction: column; }
   #toolbar button { padding: 8px 12px; }
-  #sidebar { top: 64px; left: 10px; width: 200px; }
+  #sidebar { top: 64px; left: 10px; width: min(270px, calc(100vw - 70px)); z-index: 7; }
+  .side-scroll { max-height: calc(100vh - 212px); max-height: calc(100dvh - 212px - env(safe-area-inset-bottom)); }
+  .layer .badge { display: none; }
+  .layer { padding: 8px 10px; }
   #panel { top: auto; bottom: 86px; right: 8px; left: 8px; width: auto; max-height: 55vh; }
   #legend { display: none; }
   #timeline { gap: 8px; padding: 8px 10px; }
