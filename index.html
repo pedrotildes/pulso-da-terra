@@ -154,9 +154,10 @@
           <option value="16:9">Horizontal 1920×1080</option>
         </select>
       </label>
-      <label>Título <input id="cap-title" maxlength="80"></label>
-      <label>Subtítulo <input id="cap-sub" maxlength="120"></label>
-      <label>Assinatura <input id="cap-sign" maxlength="40" placeholder="(opcional)"></label>
+      <label class="chk cap-iso" title="Figura para os diapositivos da isoline.earth: sem título, subtítulo nem assinatura (fica só a marca pequena do Pulso)"><input type="checkbox" id="cap-isoline"> Para a isoline.earth</label>
+      <label><span id="cap-title-label">Título</span> <input id="cap-title" maxlength="80"></label>
+      <label><span id="cap-sub-label">Subtítulo</span> <input id="cap-sub" maxlength="120"></label>
+      <label class="cap-sign">Assinatura <input id="cap-sign" maxlength="40" placeholder="(opcional)"></label>
       <label class="chk"><input type="checkbox" id="cap-legend" checked> Legenda</label>
       <button type="button" id="cap-download" class="primary">⬇ Descarregar PNG</button>
       <button type="button" id="cap-exit">Sair</button>

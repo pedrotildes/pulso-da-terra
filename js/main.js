@@ -31,7 +31,8 @@ import { Timeline } from './ui/timeline.js';
 import { initGlossary, glossaryDrawerHTML, wireGlossarySearch, hideTerm } from './ui/glossary-ui.js';
 import { locate, inPortugal, PRESETS, presetChooserHTML } from './ui/nearme.js';
 import { initCapture } from './ui/capture.js';
-import { renderLegend } from './ui/legend.js';
+import { renderLegend, legendBlocks, figureBlocks } from './ui/legend.js';
+import { buildFicha, areaLabel, fontesFor, fontesLinha, PUBLIC_URL } from './lib/isoline.js';
 import { StoryPlayer, storiesDrawerHTML } from './ui/story.js';
 import { readHash, buildHash, writeHash, copyLink } from './ui/share.js';
 import { buildToday, todayHTML, todayText, todayPNG } from './ui/today.js';
@@ -382,10 +383,45 @@ function refreshSidebar() {
   updateSidebar($('layer-list'), { on: state.on, counts: counts(), status: state.status });
 }
 
-function drawLegend() {
-  renderLegend($('legend'), {
+function legendOpts() {
+  return {
     on: state.on, plates: state.plates, ctx: state.ctx, mode: state.ctxMode, meteo: state.meteo?.meta,
     rainTime: state.rainTime, rainDaily: state.rainSatDaily,
+  };
+}
+
+function drawLegend() {
+  renderLegend($('legend'), legendOpts());
+}
+
+// ───────────── isoline.earth: a ficha que vai dentro das figuras exportadas ─────────────
+function isolineSources() {
+  return fontesFor({
+    on: state.on, plates: state.plates, ctx: state.ctx, mode: state.ctxMode, meteoCoarse: !!state.meteo?.meta?.coarse,
+    waveGrid: !!state.waves, hist: state.hist?.length > 0,
+  });
+}
+
+function isolineFicha({ title, sub, defaults }) {
+  const center = map.getCenter(), zoom = map.getZoom();
+  const city = nearestCity(center.lat, center.lng, state.static.cities, 150);
+  const area = areaLabel({ center, zoom, city: city?.name, ocean: oceanName(center.lat, center.lng) });
+  const ev = state.selected?.cat ? state.selected : null;
+  const kind = player.active ? 'historia' : ev ? 'evento' : 'mapa';
+  const counts = {};
+  for (const c of state.on) if (state.status[c] === 'ok') counts[c] = visibleEvents(c).length;
+  const RANGE = { '24h': 'últimas 24 horas', '7d': 'últimos 7 dias', '30d': 'últimos 30 dias' };
+  return buildFicha({
+    title, sub, defaults, kind,
+    story: player.active ? player.story : null, stepIndex: player.i, stepCount: player.story?.steps.length, step: player.active ? player.story.steps[player.i] : null,
+    ev, catName: ev ? CATS[ev.cat].nome : null, catIcon: ev ? CATS[ev.cat].icon : null,
+    explanation: ev && state.explanation?.ev === ev ? state.explanation.ex : null,
+    on: [...state.on], plates: state.plates, ctx: { ...state.ctx }, mode: { ...state.ctxMode },
+    meteoValid: state.meteo?.meta?.valid ? Date.parse(state.meteo.meta.valid) : null, meteoCoarse: !!state.meteo?.meta?.coarse,
+    waveGrid: !!state.waves, waveValid: state.waves ? Date.parse(state.waves.meta.valid) : null,
+    rainTime: state.rainTime, hist: state.hist?.length > 0,
+    center, zoom, area, rangeLabel: RANGE[timeline.range], counts,
+    link: `${PUBLIC_URL}${currentHash()}`,
   });
 }
 
@@ -474,6 +510,7 @@ async function select(ev, { fly = true } = {}) {
   setHistory(map, null);
   state.hist = [];
   let ex = explain(ev, ctxFor(null));
+  state.explanation = { ev, ex };
   openPanel(renderEventPanel(ev, ex));
   syncHash();
   if (ex.showPlates && !state.plates) { state.plates = true; state.platesAuto = true; render(); }
@@ -503,6 +540,7 @@ async function select(ev, { fly = true } = {}) {
   if (state.selected !== ev) return;
   if (['tempestade', 'incendio', 'cheia'].includes(ev.cat) && now) {
     ex = explain(ev, ctxFor(now));
+    state.explanation = { ev, ex };
     const scroll = $('panel').scrollTop;
     openPanel(renderEventPanel(ev, ex));
     $('panel').scrollTop = scroll;
@@ -793,6 +831,10 @@ async function boot() {
       .concat(state.ctx.chuva ? [{ icon: '🌧️', nome: state.ctxMode.chuva === 'radar' ? 'Radar de chuva' : 'Chuva (satélite)', color: '#60a5fa' }] : [])
       .concat(state.ctx.sst ? [{ icon: '🐠', nome: state.ctxMode.sst === 'anom' ? 'Anomalia da temp. do mar' : 'Temperatura do mar', color: '#ff2e63' }] : []),
     getCanvases: () => (particles?.on ? [particles.canvas] : []),
+    getFigureLegend: () => figureBlocks(legendBlocks(legendOpts())),
+    getIsoline: isolineFicha,
+    getIsolineCredits: () => `Dados: ${fontesLinha(isolineSources(), ' · ')}`,
+    notify: (msg) => toast(msg, 9000),
     getOverlays: () => {
       const o = [];
       if (state.on.has('tempestade')) {

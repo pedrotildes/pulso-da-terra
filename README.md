@@ -40,7 +40,7 @@ Cloudflare Pages…). Não há chaves de API nem servidor próprio.
 | **Comparador de impacto** — energia do sismo em TNT, bombas de Hiroshima, horas de eletricidade de Portugal, comparação com 1755, Tohoku 2011 e Terceira 1980; anéis no mapa até onde foi sentido | `js/lib/impact.js`, `js/ui/panel.js` |
 | **Linha do tempo** — 24 h / 7 dias / 30 dias, com ▶ para animar réplicas e trajetórias de ciclones; os focos de incêndio por satélite mudam de dia | `js/ui/timeline.js` |
 | **Perto de mim** — usa a localização (ou um local de Portugal continental, Madeira ou Açores): sismos num raio de 300 km, avisos do IPMA, tempo, mar e qualidade do ar agora | `js/ui/nearme.js` |
-| **Captura** — esconde a interface e exporta PNG (1:1, 4:5, 9:16, 16:9) com título, legenda, créditos e assinatura opcional — para redes sociais | `js/ui/capture.js` |
+| **Captura** — esconde a interface e exporta PNG (1:1, 4:5, 9:16, 16:9) com título, legenda, créditos e assinatura opcional — para redes sociais. Com «Para a isoline.earth», exporta só o mapa, a legenda das cores e os créditos dos dados (ver abaixo) | `js/ui/capture.js`, `js/lib/isoline.js` |
 | **Histórico sísmico** — ao clicar num sismo: os maiores desde 1900 num raio de 300 km (marcados no mapa), «o mais forte desde…» e quantos sismos M ≥ 5 há por ano | `js/data/usgs.js`, `js/ui/panel.js` |
 | **Pressão** — isóbaras de 4 em 4 hPa a partir do modelo GFS da NOAA, centros A/B clicáveis (anticiclone/depressão com explicação) | `js/lib/contour.js`, `js/lib/isolines.js` |
 | **Ondulação** — cores da altura das ondas e linhas tracejadas a mostrar para onde viajam; tocar no mar abre o estado do mar nesse ponto | `js/data/waves.js`, `js/ui/wavefield.js` |
@@ -85,6 +85,7 @@ js/lib/                      geografia, energia sísmica, tempo, qualidade do ar
 js/ui/                       mapa, camadas, painel, linha do tempo, perto de mim, captura, legenda
 data/                        dados de referência pré-processados (placas, vulcões, grelha climática, cidades)
 tools/build_static_data.py   regenera data/ a partir das fontes
+tools/isoline.py             junta as figuras do modo isoline em propostas e entrega-as ao publicador da isoline.earth
 js/stories.js                textos das histórias guiadas (fáceis de editar ou acrescentar)
 tests/                       testes (node --test), com amostras reais das APIs em tests/fixtures
 ```
@@ -93,7 +94,48 @@ tests/                       testes (node --test), com amostras reais das APIs e
 
 ```bash
 npm test
+python3 -m unittest discover -s tests -p 'test_*.py'
 ```
+
+Os testes em Python (o script da isoline) usam o Node para fazer as figuras como a app as faz e, se existir, o Python do
+publicador (`~/Projetos/Isoline/publicador/.venv`) para confirmar que ele aceita as propostas. Entregam numa caixa
+temporária, nunca na verdadeira.
+
+## Para a isoline.earth
+
+Regras e formatos: `~/Projetos/Isoline/docs/pulso-da-terra.md`. Nada é publicado sem o toque do Pedro no Telegram.
+
+1. Na **📷 Captura**, liga **«Para a isoline.earth»**. A figura sai sem título, sem subtítulo e sem assinatura:
+   o mapa, a marca pequena «🌍 Pulso da Terra» no canto, a legenda das cores e os créditos dos dados (o publicador
+   põe o cabeçalho, a marca da isoline e o rodapé). O texto da proposta acaba com a linha «Explora estes dados no
+   Pulso da Terra» antes da linha dos dados e do fecho; o nome do Pulso nunca vai em `fontes`. O
+   formato por omissão é 1:1 (o melhor para o cartão dos diapositivos); 4:5 também serve; 9:16 é para as stories,
+   que por agora se põem à mão. Os campos «Título/Subtítulo do diapositivo» vão para o cabeçalho do diapositivo.
+2. A PNG descarregada (`isoline-<série>-<data>.png`) leva dentro uma ficha com o título, o texto de rascunho, a
+   categoria (`previsao`, `tempo` ou `analise`), as fontes, o `local` (só os sítios da lista do publicador) e os
+   números dos dados.
+3. No Mac:
+
+```bash
+python3 tools/isoline.py
+```
+
+```bash
+python3 tools/isoline.py preparar
+```
+
+   junta as figuras novas de `~/Downloads` em propostas, uma por série (várias figuras da mesma série — por exemplo,
+   vários passos de uma história guiada — fazem um carrossel), em `propostas/<série>/`. Mostra a capa e o texto,
+   confere as regras e os números e faz a pré-visualização dos diapositivos com o próprio publicador
+   (`propostas/<série>/previa/`). O `proposta.json` pode ser editado à mão.
+4. Para entregar:
+
+```bash
+python3 tools/isoline.py entregar <série>
+```
+
+   confere tudo outra vez (um número que não venha dos dados da figura é recusado) e entrega na caixa do publicador
+   (`~/Library/Application Support/Isoline/caixa/`).
 
 ## Regenerar os dados de referência
 

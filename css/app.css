@@ -204,6 +204,10 @@ body.capture .maplibregl-ctrl-bottom-right, body.capture .maplibregl-ctrl-top-ri
 .cap-preview { position: absolute; left: 0; right: 0; bottom: 0; padding: 6% 6% 5%; background: linear-gradient(0deg, rgba(2,6,13,.85), transparent); }
 .cap-title { font-family: var(--display); font-weight: 700; color: #fff; line-height: 1.1; }
 .cap-sub { color: #cbd6e6; margin-top: 4px; }
+/* Modo isoline: só o mapa e a legenda (o publicador põe o título e a marca) */
+#capture-ui.isoline .cap-preview, #capture-ui.isoline .cap-sign { display: none; }
+#capture-ui.isoline #capture-frame { border-color: #2dd4bf; }
+.cap-iso { color: #5eead4; font-weight: 600; }
 .capture-controls { pointer-events: auto; position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; flex-wrap: wrap; align-items: end; gap: 10px;
   padding: 12px 14px; background: var(--glass-strong); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); width: min(980px, calc(100vw - 24px)); }
 .capture-controls label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--muted); }

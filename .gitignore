@@ -9,3 +9,5 @@ data/meteo/waves.json
 data/meteo/*.tmp
 data/meteo/*.grb2
 _site/
+# propostas para a isoline.earth (tools/isoline.py)
+propostas/

@@ -1,52 +1,113 @@
 import { BOUNDARY } from '../explain/tectonics.js';
 import { EAQI_LEVELS } from '../lib/aqi.js';
-import { RAIN_RAMP, SNOW_RAMP, rampCSS } from './raincolors.js';
+import { RAIN_RAMP, SNOW_RAMP } from './raincolors.js';
 import { WIND_RAMP } from './windfield.js';
 import { WAVE_RAMP } from './wavefield.js';
 
-const row = (items) => `<div class="lg-row">${items.map(([c, t]) => `<i style="background:${c}"></i>${t}`).join(' ')}</div>`;
-
+const rampColors = (ramp) => ramp.map(([, [r, g, b]]) => `rgb(${r | 0},${g | 0},${b | 0})`);
 const fmtUTC = (t) => new Date(t).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' });
+const fmtShort = (t) => new Date(t).toLocaleString('pt-PT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
-export function renderLegend(el, { on, plates, ctx = {}, mode = {}, rainTime = null, rainDaily = false, meteo = null }) {
-  const parts = [];
-  const gfs = meteo && !meteo.coarse ? ` · NOAA GFS, ${new Date(meteo.valid).toLocaleString('pt-PT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '';
+/**
+ * A legenda como dados, para o ecrã (HTML) e para as imagens exportadas (canvas).
+ * Cada bloco: { title, text?, time?, keys?: [cor, letra, rótulo][], bars?: {colors, ends}[], swatches?: [cor, rótulo][],
+ *   note?: também nas imagens, tip?: só no ecrã (instruções de toque), figOnly?: só nas imagens, simple?: sem escala de cores }
+ */
+export function legendBlocks({ on, plates, ctx = {}, mode = {}, rainTime = null, rainDaily = false, meteo = null }) {
+  const B = [];
+  const gfs = meteo && !meteo.coarse ? `NOAA GFS, ${fmtShort(meteo.valid)}` : '';
   if (ctx.pressao) {
-    parts.push(`<div class="lg"><b>〽️ Pressão ao nível do mar</b>Linhas = isóbaras (de 4 em 4 hPa)<br><span style="color:#60a5fa;font-weight:700">A</span> anticiclone · <span style="color:#f87171;font-weight:700">B</span> depressão${gfs ? `<div>${gfs.slice(3)}</div>` : ''}</div>`);
+    B.push({ title: '〽️ Pressão ao nível do mar', text: 'Linhas = isóbaras (de 4 em 4 hPa)',
+      keys: [['#60a5fa', 'A', 'anticiclone'], ['#f87171', 'B', 'depressão']], note: gfs || undefined });
   }
   if (ctx.vento) {
     if (mode.vento === 'setas') {
-      parts.push('<div class="lg"><b>🌬️ Vento a 10 m</b>Setas = para onde sopra · cor = velocidade<div class="lg-bar" style="background:linear-gradient(90deg,#e0f2fe,#8be9fd,#facc15,#fb923c,#ef4444,#d946ef)"></div><div class="lg-ends"><span>0</span><span>40</span><span>90+ km/h</span></div></div>');
+      B.push({ title: '🌬️ Vento a 10 m', text: 'Setas = para onde sopra · cor = velocidade',
+        bars: [{ colors: ['#e0f2fe', '#8be9fd', '#facc15', '#fb923c', '#ef4444', '#d946ef'], ends: ['0', '40', '90+ km/h'] }] });
     } else {
-      parts.push(`<div class="lg"><b>🌬️ Vento a 10 m</b>${mode.vento === 'anim' ? 'Partículas brancas a seguir o vento' : 'Linhas = caminho do vento (› indica o sentido)'} · cores = força<div class="lg-bar" style="background:${rampCSS(WIND_RAMP)}"></div><div class="lg-ends"><span>calmo</span><span>35</span><span>65</span><span>110 km/h</span></div></div>`);
+      B.push({ title: '🌬️ Vento a 10 m',
+        text: `${mode.vento === 'anim' ? 'Partículas brancas a seguir o vento' : 'Linhas = caminho do vento (› indica o sentido)'} · cores = força`,
+        bars: [{ colors: rampColors(WIND_RAMP), ends: ['calmo', '35', '65', '110 km/h'] }] });
     }
   }
   if (ctx.chuva) {
-    parts.push(mode.chuva === 'radar'
-      ? `<div class="lg"><b>🌧️ Radar de chuva</b>Última hora, a cada 10 min${rainTime ? ` · <b style="display:inline;color:#8be9fd">${fmtUTC(rainTime)}</b>` : ''}<div class="lg-bar" style="background:${rampCSS(RAIN_RAMP)}"></div><div class="lg-ends"><span>fraca</span><span>1</span><span>10</span><span>60 mm/h</span></div><div>Só onde há radares — aproxima o mapa para o ver · RainViewer (não funciona em localhost)</div></div>`
-      : `<div class="lg"><b>🌧️ Chuva por satélite</b>${rainDaily ? 'Média do último dia disponível' : `NASA GPM IMERG, de meia em meia hora${rainTime ? ` · <b style="display:inline;color:#8be9fd">${new Date(rainTime).toLocaleString('pt-PT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</b>` : ''}`}<div class="lg-bar" style="background:${rampCSS(RAIN_RAMP)}"></div><div class="lg-ends"><span>chuva fraca</span><span>1</span><span>10</span><span>60 mm/h</span></div><div class="lg-bar" style="background:${rampCSS(SNOW_RAMP)}"></div><div class="lg-ends"><span>neve fraca</span><span>forte</span></div><div>Os satélites demoram algumas horas a publicar os dados.</div></div>`);
+    if (mode.chuva === 'radar') {
+      B.push({ title: '🌧️ Radar de chuva', text: 'Última hora, a cada 10 min', time: rainTime ? fmtUTC(rainTime) : undefined,
+        bars: [{ colors: rampColors(RAIN_RAMP), ends: ['fraca', '1', '10', '60 mm/h'] }],
+        tip: 'Só onde há radares — aproxima o mapa para o ver · RainViewer (não funciona em localhost)' });
+    } else {
+      B.push({ title: '🌧️ Chuva por satélite', text: rainDaily ? 'Média do último dia disponível' : 'NASA GPM IMERG, de meia em meia hora',
+        time: !rainDaily && rainTime ? fmtShort(rainTime) : undefined,
+        bars: [{ colors: rampColors(RAIN_RAMP), ends: ['chuva fraca', '1', '10', '60 mm/h'] }, { colors: rampColors(SNOW_RAMP), ends: ['neve fraca', 'forte'] }],
+        tip: 'Os satélites demoram algumas horas a publicar os dados.' });
+    }
   }
   if (ctx.sst) {
-    parts.push(mode.sst === 'anom'
-      ? '<div class="lg"><b>🐠 Anomalia da temperatura do mar</b><div class="lg-bar" style="background:linear-gradient(90deg,#9600ca,#2264f1,#00e3ff,#60ff9e,#bfd0b6,#eded98,#ffd025,#ff9100,#ff2100,#e60067,#9a002c)"></div><div class="lg-ends"><span>−3 °C</span><span>normal</span><span>+3 °C</span></div><div>Diferença face à média de vários anos (NASA GHRSST). Uma faixa quente no Pacífico equatorial é sinal de El Niño.</div></div>'
-      : '<div class="lg"><b>🐠 Temperatura do mar</b><div class="lg-bar" style="background:linear-gradient(90deg,#2b1b7a,#1f6fd1,#23c4c4,#9fe05b,#f4d03f,#f08a24,#c2185b)"></div><div class="lg-ends"><span>frio</span><span>quente</span></div><div><span style="color:#ff2e63;font-weight:700">━</span> 26,5 °C: mínimo para nascer um ciclone tropical</div></div>');
+    B.push(mode.sst === 'anom'
+      ? { title: '🐠 Anomalia da temperatura do mar',
+        bars: [{ colors: ['#9600ca', '#2264f1', '#00e3ff', '#60ff9e', '#bfd0b6', '#eded98', '#ffd025', '#ff9100', '#ff2100', '#e60067', '#9a002c'], ends: ['−3 °C', 'normal', '+3 °C'] }],
+        note: 'Diferença face à média de vários anos (NASA GHRSST).', tip: 'Uma faixa quente no Pacífico equatorial é sinal de El Niño.' }
+      : { title: '🐠 Temperatura do mar',
+        bars: [{ colors: ['#2b1b7a', '#1f6fd1', '#23c4c4', '#9fe05b', '#f4d03f', '#f08a24', '#c2185b'], ends: ['frio', 'quente'] }],
+        keys: [['#ff2e63', '━', '26,5 °C: mínimo para nascer um ciclone tropical']] });
   }
   if (on.has('sismo')) {
-    parts.push(`<div class="lg"><b>🫨 Sismos — profundidade</b>${row([['#ffe08a', '0–35 km'], ['#ff6b6b', '70'], ['#c04cfd', '300'], ['#6d6bff', '650+']])}
-      <div style="margin-top:4px">Tamanho = magnitude · mais brilhante = mais recente</div></div>`);
+    B.push({ title: '🫨 Sismos — profundidade', swatches: [['#ffe08a', '0–35 km'], ['#ff6b6b', '70'], ['#c04cfd', '300'], ['#6d6bff', '650+']],
+      note: 'Tamanho = magnitude · mais brilhante = mais recente' });
   }
   if (plates) {
-    parts.push(`<div class="lg"><b>🧩 Fronteiras de placas</b>${row([[BOUNDARY.SUB.color, 'convergente'], [BOUNDARY.OSR.color, 'divergente'], [BOUNDARY.OTF.color, 'transformante']])}</div>`);
+    B.push({ title: '🧩 Fronteiras de placas', swatches: [[BOUNDARY.SUB.color, 'convergente'], [BOUNDARY.OSR.color, 'divergente'], [BOUNDARY.OTF.color, 'transformante']] });
   }
   if (on.has('calor')) {
-    parts.push(`<div class="lg"><b>🌡️ Temperatura face ao normal</b><div class="lg-bar" style="background:linear-gradient(90deg,#3346ff,#a9d4ff,transparent,#ffc2a8,#ff6b4a,#d7193f)"></div>
-      <div class="lg-ends"><span>−10 °C</span><span>0</span><span>+10 °C</span></div><div>🥵/🥶 = vaga de calor / frio</div></div>`);
+    B.push({ title: '🌡️ Temperatura face ao normal',
+      bars: [{ colors: ['#3346ff', '#a9d4ff', 'transparent', '#ffc2a8', '#ff6b4a', '#d7193f'], ends: ['−10 °C', '0', '+10 °C'] }],
+      note: '🥵/🥶 = vaga de calor / frio' });
   }
-  if (on.has('ar')) parts.push(`<div class="lg"><b>🌫️ Índice europeu de qualidade do ar</b>${row(EAQI_LEVELS.map((l) => [l.color, l.label]))}</div>`);
+  if (on.has('ar')) B.push({ title: '🌫️ Índice europeu de qualidade do ar', swatches: EAQI_LEVELS.map((l) => [l.color, l.label]) });
   if (on.has('ondulacao')) {
-    parts.push(`<div class="lg"><b>〰️ Altura das ondas</b><div class="lg-bar" style="background:${rampCSS(WAVE_RAMP)}"></div>
-      <div class="lg-ends"><span>&lt;1 m</span><span>3</span><span>6</span><span>11 m</span></div><div>Tracejado = para onde viajam as ondas · toca no mar para saber mais</div></div>`);
+    B.push({ title: '〰️ Altura das ondas', bars: [{ colors: rampColors(WAVE_RAMP), ends: ['<1 m', '3', '6', '11 m'] }],
+      note: 'Tracejado = para onde viajam as ondas', tip: 'Toca no mar para saber mais.' });
   }
-  if (on.has('incendio')) parts.push('<div class="lg"><b>🔥 Incêndios</b>Pontos laranja: focos de calor vistos por satélite (VIIRS) · 🔥 = incêndios reportados</div>');
-  el.innerHTML = parts.join('');
+  if (on.has('incendio')) B.push({ title: '🔥 Incêndios', text: 'Pontos laranja: focos de calor vistos por satélite (VIIRS) · 🔥 = incêndios reportados', simple: true });
+  // Só nas imagens: no ecrã reconhecem-se pelos ícones do menu
+  if (on.has('vulcao')) B.push({ title: '🌋 Vulcões', text: 'Triângulos = vulcões ativos ou em erupção', figOnly: true, simple: true });
+  if (on.has('tempestade')) B.push({ title: '🌀 Ciclones tropicais', text: 'Pontos = trajeto · cor = força do vento', figOnly: true, simple: true });
+  if (on.has('cheia')) B.push({ title: '🌊 Cheias', text: 'Cheias em curso (GDACS)', figOnly: true, simple: true });
+  if (on.has('seca')) B.push({ title: '🏜️ Secas', text: 'Secas em curso (GDACS)', figOnly: true, simple: true });
+  return B;
+}
+
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const gradient = (colors) => `linear-gradient(90deg,${colors.join(',')})`;
+
+/** Um bloco da legenda em HTML (as mesmas classes de sempre). */
+export function blockHTML(b) {
+  let h = `<div class="lg"><b>${esc(b.title)}</b>`;
+  if (b.text) h += esc(b.text);
+  if (b.time) h += ` · <b style="display:inline;color:#8be9fd">${esc(b.time)}</b>`;
+  if (b.keys) {
+    h += `${b.text ? '<br>' : ''}${b.keys.map(([c, k, t]) => `<span style="color:${c};font-weight:700">${esc(k)}</span> ${esc(t)}`).join(' · ')}`;
+  }
+  for (const bar of b.bars ?? []) {
+    h += `<div class="lg-bar" style="background:${gradient(bar.colors)}"></div><div class="lg-ends">${bar.ends.map((e) => `<span>${esc(e)}</span>`).join('')}</div>`;
+  }
+  if (b.swatches) h += `<div class="lg-row">${b.swatches.map(([c, t]) => `<i style="background:${c}"></i>${esc(t)}`).join(' ')}</div>`;
+  if (b.note) h += `<div${b.swatches ? ' style="margin-top:4px"' : ''}>${esc(b.note)}</div>`;
+  if (b.tip) h += `<div>${esc(b.tip)}</div>`;
+  return `${h}</div>`;
+}
+
+export function renderLegend(el, opts) {
+  el.innerHTML = legendBlocks(opts).filter((b) => !b.figOnly).map(blockHTML).join('');
+}
+
+/** Os blocos para uma imagem: sem dicas de toque; se forem muitos, os simples juntam-se numa linha de fichas. */
+export function figureBlocks(blocks, max = 4) {
+  // sem dicas de toque e sem o emoji do título (nem todos se desenham bem numa imagem)
+  const clean = (b) => { const { tip, ...rest } = b; return { ...rest, title: rest.title.replace(/^[^\p{L}\p{N}]+/u, '') }; };
+  const rich = blocks.filter((b) => !b.simple);
+  const simple = blocks.filter((b) => b.simple);
+  if (blocks.length <= max) return blocks.map(clean);
+  if (!simple.length) return rich.slice(0, max).map(clean);
+  return [...rich.slice(0, max - 1).map(clean), { title: '', chips: simple.map((b) => b.title) }];
 }

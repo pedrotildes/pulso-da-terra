@@ -26,6 +26,7 @@ export const STORIES = [
   {
     id: 'acores',
     icon: '🏝️',
+    local: 'Açores', // para a isoline.earth (campo `local` da proposta)
     title: 'Porque tremem os Açores?',
     summary: 'Três placas, uma dorsal, um rifte e o caminho até ao sismo de Lisboa de 1755.',
     steps: [
