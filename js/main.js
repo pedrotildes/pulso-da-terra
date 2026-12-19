@@ -573,7 +573,7 @@ async function boot() {
   particles = new WindParticles(map);
   const onRainFrame = (t) => { state.rainTime = t; drawLegend(); };
   // O radar é regional: só aparece a partir do zoom 3 (evita pedir imagens de zonas sem radares).
-  radar = new RasterLoop(map, { prefix: 'radar', loadFrames: () => radarFrames(8), onFrame: onRainFrame, maxzoom: 7, minzoom: 3, opacity: 1,
+  radar = new RasterLoop(map, { prefix: 'radar', loadFrames: () => radarFrames(6), onFrame: onRainFrame, maxzoom: 7, minzoom: 3, opacity: 1,
     attribution: '<a href="https://www.rainviewer.com/" target="_blank" rel="noopener">Weather data by RainViewer</a>' });
   satRain = new RasterLoop(map, { prefix: 'imerg', loadFrames: () => imergFrames(6), onFrame: onRainFrame, maxzoom: 8, interval: 800, opacity: 1,
     refreshMs: 30 * 60e3, attribution: 'Chuva por satélite: NASA GPM IMERG (GIBS)' });
