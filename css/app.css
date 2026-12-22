@@ -328,6 +328,9 @@ body.story-on #legend { display: none; }
 .ctx-sub { display: flex; gap: 4px; margin: -2px 0 6px 46px; padding: 3px; border-radius: 10px; background: rgba(255,255,255,.05); width: fit-content; }
 .ctx-sub button { border: 0; background: transparent; color: var(--muted); font-size: 11.5px; padding: 4px 9px; border-radius: 8px; }
 .ctx-sub button.on { background: var(--accent2); color: #0b1220; font-weight: 600; }
+.ctx-opt { display: flex; align-items: center; gap: 6px; margin: -2px 0 6px 50px; font-size: 11.5px; color: var(--muted); cursor: pointer; }
+.ctx-opt[hidden] { display: none; }
+.ctx-opt input { accent-color: var(--accent2); margin: 0; }
 #toggle-vento.on { --c: #8be9fd; }
 #toggle-chuva.on { --c: #60a5fa; }
 .wind-canvas { position: absolute; top: 0; left: 0; pointer-events: none; }

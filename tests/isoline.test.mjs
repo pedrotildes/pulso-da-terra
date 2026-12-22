@@ -120,8 +120,12 @@ test('ficha de um mapa só de vento: previsão, série do dia e texto com a hora
 test('legenda: os mesmos blocos no ecrã e nas imagens; nas imagens, sem dicas de toque', () => {
   const blocks = legendBlocks({ on: new Set(['ondulacao']), plates: false, ctx: { vento: true }, mode: { vento: 'linhas' } });
   assert.equal(blocks.length, 2);
-  assert.equal(blocks[0].bars[0].colors.length, 8);
+  assert.equal(blocks[0].bars[0].colors.length, 7); // as cores das linhas do vento (windcolors.js)
   assert.match(blockHTML(blocks[1]), /Toca no mar/);
+  // com a opção «Mancha de cor» a legenda mostra as cores de fundo (WIND_RAMP, 8 cores)
+  const mancha = legendBlocks({ on: new Set(), plates: false, ctx: { vento: true }, mode: { vento: 'linhas' }, windFill: true });
+  assert.equal(mancha[0].bars[0].colors.length, 8);
+  assert.match(mancha[0].text, /cores de fundo = força/);
   const fig = figureBlocks(blocks);
   assert.ok(fig.every((b) => !b.tip));
   assert.equal(fig[0].title, 'Vento a 10 m');

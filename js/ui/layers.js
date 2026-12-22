@@ -3,6 +3,7 @@ import { URLS } from '../config.js';
 import { BOUNDARY } from '../explain/tectonics.js';
 import { splitAtAntimeridian, circlePolygon, haversineKm } from '../lib/geo.js';
 import { feltRadiiKm } from '../lib/impact.js';
+import { windColorExpr } from './windcolors.js';
 import { fieldTiles } from './windfield.js';
 import { waveFieldTiles } from './wavefield.js';
 
@@ -41,7 +42,7 @@ function occlude(map, markers) {
 export const CONTEXT_LAYERS = {
   pressao: { _: ['isobars', 'isobars-label', 'pcenters'] },
   // Linhas de corrente + cores da velocidade; a animação é um <canvas> à parte (windparticles.js) sobre as cores.
-  vento: { linhas: ['wind-field', 'stream-lines', 'stream-arrows'], anim: ['wind-field'], setas: ['wind'] },
+  vento: { linhas: ['stream-lines', 'stream-arrows'], anim: [], setas: ['wind'] }, // a força está na cor das linhas e das partículas
   chuva: { sat: [], radar: [] }, // animações próprias (radar.js); 'rain-sat' (média diária) só como recurso
   sst: { temp: ['sst-raster', 'sst-iso', 'sst-iso-label'], anom: ['sst-anom'] },
   fundo: { _: ['fundo-raster'] },
@@ -100,8 +101,8 @@ export function setupLayers(map, { plates, volcanoesGJ }) {
   const dayA = new Date(Date.now() - 86400e3).toISOString().slice(0, 10);
   const dayB = new Date().toISOString().slice(0, 10);
   map.addSource('fires-d0', { type: 'raster', tiles: [URLS.firesWms(dayA)], tileSize: 256, maxzoom: 9, attribution: 'Focos de incêndio: NASA FIRMS / VIIRS NOAA-20' });
-  map.addSource('wave-field', { type: 'raster', tiles: [waveFieldTiles()], tileSize: 256, maxzoom: 7 });
   map.addSource('wind-field', { type: 'raster', tiles: [fieldTiles()], tileSize: 256, maxzoom: 7 });
+  map.addSource('wave-field', { type: 'raster', tiles: [waveFieldTiles()], tileSize: 256, maxzoom: 7 });
   map.addSource('sst-anom', { type: 'raster', tiles: [URLS.sstAnom], tileSize: 256, maxzoom: 6, attribution: 'Anomalia da temperatura do mar: NASA GHRSST MUR25 (GIBS)' });
   map.addSource('rain-sat', { type: 'raster', tiles: [URLS.imerg.replace('https://', 'chuvasat://')], tileSize: 256, maxzoom: 6, attribution: 'Chuva por satélite: NASA GPM IMERG (GIBS)' });
   map.addSource('sst', { type: 'raster', tiles: [URLS.sst], tileSize: 256, maxzoom: 7, attribution: 'Temperatura do mar: NASA GHRSST MUR (GIBS)' });
@@ -132,7 +133,7 @@ export function setupLayers(map, { plates, volcanoesGJ }) {
   // Cores da altura das ondas
   add({ id: 'wave-field', type: 'raster', source: 'wave-field', layout: { visibility: 'none' },
     paint: { 'raster-opacity': 1, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } });
-  // Cores da velocidade do vento (por baixo da chuva)
+  // Mancha de cor da velocidade do vento (opção «Mancha de cor»; por baixo da chuva)
   add({ id: 'wind-field', type: 'raster', source: 'wind-field', layout: { visibility: 'none' },
     paint: { 'raster-opacity': 1, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } });
   // Chuva por satélite (GPM IMERG)
@@ -167,15 +168,15 @@ export function setupLayers(map, { plates, volcanoesGJ }) {
   }, paint: { 'text-color': '#e2e8f0', 'text-halo-color': '#0b1220', 'text-halo-width': 1.3 } });
   // Linhas de corrente (brancas, mais grossas onde sopra mais) com pontas de seta
   add({ id: 'stream-lines', type: 'line', source: 'src-stream', layout: { visibility: 'none', 'line-cap': 'round', 'line-join': 'round' }, paint: {
-    'line-color': '#ffffff',
-    'line-opacity': ['interpolate', ['linear'], ['get', 'ws'], 0, 0.35, 30, 0.6, 70, 0.9],
-    'line-width': ['interpolate', ['linear'], ['get', 'ws'], 0, 0.6, 30, 1.1, 60, 1.7, 100, 2.4],
+    'line-color': windColorExpr(),
+    'line-opacity': ['interpolate', ['linear'], ['get', 'ws'], 0, 0.5, 30, 0.8, 60, 0.95],
+    'line-width': ['interpolate', ['linear'], ['get', 'ws'], 0, 0.8, 30, 1.3, 60, 1.9, 100, 2.6],
   } });
   add({ id: 'stream-arrows', type: 'symbol', source: 'src-stream', filter: ['get', 'arrow'], layout: {
     visibility: 'none', 'symbol-placement': 'line-center', 'icon-image': 'chevron', 'icon-allow-overlap': true, 'icon-ignore-placement': true,
     'icon-rotation-alignment': 'map', 'icon-keep-upright': false,
     'icon-size': ['interpolate', ['linear'], ['get', 'ws'], 0, 0.28, 40, 0.4, 90, 0.55],
-  }, paint: { 'icon-color': '#ffffff', 'icon-opacity': ['interpolate', ['linear'], ['get', 'ws'], 0, 0.45, 40, 0.85] } });
+  }, paint: { 'icon-color': windColorExpr(), 'icon-opacity': ['interpolate', ['linear'], ['get', 'ws'], 0, 0.55, 40, 0.95] } });
   // Linhas de propagação das ondas (tracejado ciano, para não se confundir com o vento)
   add({ id: 'wave-lines', type: 'line', source: 'src-wavelines', layout: { visibility: 'none', 'line-cap': 'round', 'line-join': 'round' }, paint: {
     'line-color': '#c7f9ff', 'line-dasharray': [2.5, 1.5],
@@ -422,6 +423,26 @@ export function setStreamlines(map, fcLines) {
   map.getSource('src-stream').setData(fcLines);
 }
 
+export function refreshWindField(map) {
+  map.getSource('wind-field')?.setTiles([fieldTiles()]);
+}
+
+let windFillShown = null;
+/**
+ * A força do vento: na cor das linhas e das setas de sentido (por omissão) ou numa mancha de cor por baixo,
+ * com as linhas brancas (opção «Mancha de cor»).
+ */
+export function setWindFill(map, fill) {
+  if (fill === windFillShown) return;
+  windFillShown = fill;
+  map.setLayoutProperty('wind-field', 'visibility', fill ? 'visible' : 'none');
+  map.setPaintProperty('stream-lines', 'line-color', fill ? '#ffffff' : windColorExpr());
+  map.setPaintProperty('stream-lines', 'line-opacity', fill
+    ? ['interpolate', ['linear'], ['get', 'ws'], 0, 0.35, 30, 0.6, 70, 0.9]
+    : ['interpolate', ['linear'], ['get', 'ws'], 0, 0.5, 30, 0.8, 60, 0.95]);
+  map.setPaintProperty('stream-arrows', 'icon-color', fill ? '#ffffff' : windColorExpr());
+}
+
 export function setWaveLines(map, fcLines) {
   map.getSource('src-wavelines').setData(fcLines);
 }
@@ -430,9 +451,6 @@ export function refreshWaveField(map) {
   map.getSource('wave-field')?.setTiles([waveFieldTiles()]);
 }
 
-export function refreshWindField(map) {
-  map.getSource('wind-field')?.setTiles([fieldTiles()]);
-}
 
 export function setWindArrows(map, fcArrows) {
   map.getSource('src-wind').setData(fcArrows);

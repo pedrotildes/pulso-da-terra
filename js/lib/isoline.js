@@ -256,7 +256,8 @@ const TAGS = {
 };
 
 const LAYER_ALT = {
-  vento: 'o vento a 10 m (as cores mostram a força e as linhas o caminho)',
+  vento: 'o vento a 10 m (as linhas mostram o caminho e a cor a força: branco, fraco; amarelo a vermelho, forte)',
+  ventoMancha: 'o vento a 10 m (as cores de fundo mostram a força e as linhas o caminho)',
   pressao: 'as isóbaras da pressão ao nível do mar, com os anticiclones (A) e as depressões (B)',
   chuva: 'a chuva (dos tons verdes, chuva fraca, aos violetas, chuva muito forte)',
   sst: 'a temperatura da superfície do mar',
@@ -277,7 +278,7 @@ function textoMapa(x) {
   const L = [];
   const quando = (t) => (t ? ` (${fmtData(t)})` : '');
   const para = (t) => (t ? ` para ${fmtData(t)}` : '');
-  if (x.ctx.vento) L.push(`🌬️ O vento a 10 metros do chão previsto pelo modelo GFS da NOAA${para(x.meteoValid)}. As cores mostram a força do vento e as linhas o caminho que ele faz.`);
+  if (x.ctx.vento) L.push(`🌬️ O vento a 10 metros do chão previsto pelo modelo GFS da NOAA${para(x.meteoValid)}. ${x.windFill && x.mode.vento !== 'setas' ? 'As cores de fundo mostram a força do vento e as linhas o caminho que ele faz.' : 'As linhas mostram o caminho do vento e a cor a sua força: branco quando é fraco, amarelo, laranja e vermelho quando é forte.'}`);
   if (x.ctx.pressao) L.push(`〽️ A pressão ao nível do mar prevista pelo modelo GFS da NOAA${para(x.meteoValid)}. As isóbaras ligam os pontos com a mesma pressão: A marca os anticiclones e B as depressões.`);
   if (x.on.includes('ondulacao')) {
     L.push(x.waveGrid
@@ -379,7 +380,7 @@ export function buildFicha(x) {
     tags.add(categoria === 'analise' ? '#geografia' : '#tempo');
   }
 
-  const camadas = [...ctxOn.map((k) => (k === 'sst' && x.mode.sst === 'anom' ? 'sstAnom' : k)), ...x.on, ...(x.plates ? ['plates'] : [])]
+  const camadas = [...ctxOn.map((k) => (k === 'sst' && x.mode.sst === 'anom' ? 'sstAnom' : k === 'vento' && x.windFill && x.mode.vento !== 'setas' ? 'ventoMancha' : k)), ...x.on, ...(x.plates ? ['plates'] : [])]
     .map((k) => LAYER_ALT[k]).filter(Boolean);
   const marca = x.kind === 'evento' && x.ev?.cat === 'sismo' ? ', com o sismo assinalado' : '';
   let alt = `Mapa ${x.area.de}${marca}: ${camadas.length ? camadas.join('; ') : 'imagem de satélite da NASA'}.`;

@@ -1,6 +1,7 @@
 import { BOUNDARY } from '../explain/tectonics.js';
 import { EAQI_LEVELS } from '../lib/aqi.js';
 import { RAIN_RAMP, SNOW_RAMP } from './raincolors.js';
+import { WIND_COLORS } from './windcolors.js';
 import { WIND_RAMP } from './windfield.js';
 import { WAVE_RAMP } from './wavefield.js';
 
@@ -13,7 +14,7 @@ const fmtShort = (t) => new Date(t).toLocaleString('pt-PT', { day: 'numeric', mo
  * Cada bloco: { title, text?, time?, keys?: [cor, letra, rótulo][], bars?: {colors, ends}[], swatches?: [cor, rótulo][],
  *   note?: também nas imagens, tip?: só no ecrã (instruções de toque), figOnly?: só nas imagens, simple?: sem escala de cores }
  */
-export function legendBlocks({ on, plates, ctx = {}, mode = {}, rainTime = null, rainDaily = false, meteo = null }) {
+export function legendBlocks({ on, plates, ctx = {}, mode = {}, rainTime = null, rainDaily = false, meteo = null, windFill = false }) {
   const B = [];
   const gfs = meteo && !meteo.coarse ? `NOAA GFS, ${fmtShort(meteo.valid)}` : '';
   if (ctx.pressao) {
@@ -24,10 +25,14 @@ export function legendBlocks({ on, plates, ctx = {}, mode = {}, rainTime = null,
     if (mode.vento === 'setas') {
       B.push({ title: '🌬️ Vento a 10 m', text: 'Setas = para onde sopra · cor = velocidade',
         bars: [{ colors: ['#e0f2fe', '#8be9fd', '#facc15', '#fb923c', '#ef4444', '#d946ef'], ends: ['0', '40', '90+ km/h'] }] });
+    } else if (windFill) {
+      B.push({ title: '🌬️ Vento a 10 m',
+        text: `${mode.vento === 'anim' ? 'Partículas brancas a seguir o vento' : 'Linhas = caminho do vento (› indica o sentido)'} · cores de fundo = força`,
+        bars: [{ colors: rampColors(WIND_RAMP), ends: ['calmo', '35', '65', '110 km/h'] }] });
     } else {
       B.push({ title: '🌬️ Vento a 10 m',
-        text: `${mode.vento === 'anim' ? 'Partículas brancas a seguir o vento' : 'Linhas = caminho do vento (› indica o sentido)'} · cores = força`,
-        bars: [{ colors: rampColors(WIND_RAMP), ends: ['calmo', '35', '65', '110 km/h'] }] });
+        text: `${mode.vento === 'anim' ? 'Partículas a seguir o vento' : 'Linhas = caminho do vento (› indica o sentido)'} · cor = força`,
+        bars: [{ colors: WIND_COLORS.map(([, c]) => c), ends: ['calmo', '30', '60', '105 km/h'] }] });
     }
   }
   if (ctx.chuva) {

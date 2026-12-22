@@ -14,11 +14,12 @@ export function readHash(hash = location.hash) {
     c: list('c'),
     p: q.get('p') === '1',
     t: ['24h', '7d', '30d'].includes(q.get('t')) ? q.get('t') : null,
+    vm: q.get('vm') === '1', // vento com mancha de cor
   };
 }
 
 /** Constrói o #... a partir do estado atual. */
-export function buildHash({ story, step, eventId, center, zoom, layers, ctx, plates, range }) {
+export function buildHash({ story, step, eventId, center, zoom, layers, ctx, plates, range, windFill }) {
   const q = new URLSearchParams();
   if (story) {
     q.set('historia', story);
@@ -30,6 +31,7 @@ export function buildHash({ story, step, eventId, center, zoom, layers, ctx, pla
     if (ctx?.length) q.set('c', ctx.join(','));
     if (plates) q.set('p', '1');
     if (range && range !== '7d') q.set('t', range);
+    if (windFill) q.set('vm', '1');
   }
   return `#${q.toString().replace(/%2C/g, ',').replace(/%3A/g, ':')}`;
 }

@@ -1,9 +1,13 @@
 // Vento animado: partículas que seguem o vento por cima do mapa (como no Windy / earth.nullschool).
 // Desenho num <canvas> 2D sobreposto; cada partícula avança alguns píxeis por fotograma na direção do vento.
 
-// Partículas brancas (a velocidade vê-se nas cores do campo por baixo); mais opacas onde o vento é forte.
-const COLORS = [0.35, 0.5, 0.65, 0.8, 0.9, 1].map((a) => `rgba(255,255,255,${a})`);
-const BREAKS = [3, 7, 12, 17, 24]; // m/s → classes de cor (≈ 11, 25, 43, 61, 86 km/h)
+import { PARTICLE_BREAKS_KMH, PARTICLE_COLORS } from './windcolors.js';
+
+// A cor de cada partícula mostra a força do vento (branco, fraco → amarelo, laranja, vermelho, magenta, forte).
+// Com a opção «Mancha de cor» a força está nas cores por baixo e as partículas ficam brancas (mais opacas com vento forte).
+const COLORS = PARTICLE_COLORS;
+const WHITE = [0.35, 0.45, 0.55, 0.7, 0.8, 0.9, 1].map((a) => `rgba(255,255,255,${a})`);
+const BREAKS = PARTICLE_BREAKS_KMH.map((k) => k / 3.6); // km/h → m/s (a grelha está em m/s)
 const R = Math.PI / 180;
 
 /** Passo de uma partícula: devolve a nova posição (graus) para um avanço de px píxeis no zoom dado. */
@@ -48,6 +52,8 @@ export class WindParticles {
   }
 
   setGrid(grid) { this.grid = grid; }
+
+  setColored(colored) { this.colors = colored ? COLORS : WHITE; }
 
   start() {
     if (this.on || !this.grid) return;
@@ -125,7 +131,8 @@ export class WindParticles {
       ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
       ctx.globalCompositeOperation = 'source-over';
     }
-    const paths = COLORS.map(() => new Path2D());
+    const colors = this.colors ?? COLORS;
+    const paths = colors.map(() => new Path2D());
     const pxBase = this.reduced ? 0.4 : 1;
     for (const p of this.particles) {
       if (++p.age > p.max) { this.spawn(p); continue; }
@@ -143,8 +150,8 @@ export class WindParticles {
       paths[k].moveTo(a.x * dpr, a.y * dpr);
       paths[k].lineTo(b.x * dpr, b.y * dpr);
     }
-    ctx.lineWidth = 1.3 * dpr;
+    ctx.lineWidth = 1.5 * dpr;
     ctx.lineCap = 'round';
-    paths.forEach((path, k) => { ctx.strokeStyle = COLORS[k]; ctx.stroke(path); });
+    paths.forEach((path, k) => { ctx.strokeStyle = colors[k]; ctx.stroke(path); });
   }
 }

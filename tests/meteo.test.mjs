@@ -178,6 +178,17 @@ test('campo de cores do vento: transparente com ar parado, colorido com vento fo
   assert.ok(lats[0] > 60 && lats.at(-1) < -60);
 });
 
+test('cores do vento: branco com vento fraco, quentes com vento forte, sem saltos', async () => {
+  const { windRGB, PARTICLE_COLORS, PARTICLE_BREAKS_KMH, windColorExpr } = await import('../js/ui/windcolors.js');
+  assert.deepEqual(windRGB(0), [203, 213, 225]);
+  assert.deepEqual(windRGB(15), [248, 250, 252]);
+  const [r, g, b] = windRGB(70); // entre laranja e vermelho
+  assert.ok(r > 240 && g < 150 && b < 100, String([r, g, b]));
+  assert.deepEqual(windRGB(500), windRGB(105));
+  assert.equal(PARTICLE_COLORS.length, PARTICLE_BREAKS_KMH.length + 1);
+  assert.deepEqual(windColorExpr().slice(0, 3), ['interpolate', ['linear'], ['get', 'ws']]);
+});
+
 test('ondas: grelha descodifica, ignora terra e dá linhas que param na costa', async () => {
   const { WaveGrid, waveGridFromJSON } = await import('../js/data/waves.js');
   const { streamlines } = await import('../js/lib/streamlines.js');

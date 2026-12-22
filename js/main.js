@@ -8,7 +8,6 @@ import { buildPressure, buildPressureFromGrid, buildIsotherm, pressurePoints, PR
 import { loadGFS, gridFromSamples } from './data/gfs.js';
 import { windArrows } from './lib/windarrows.js';
 import { streamlines } from './lib/streamlines.js';
-import { registerWindFieldProtocol, setFieldGrid } from './ui/windfield.js';
 import { registerWaveFieldProtocol, setWaveFieldGrid } from './ui/wavefield.js';
 import { loadWaveGrid } from './data/waves.js';
 import { WindParticles } from './ui/windparticles.js';
@@ -23,7 +22,7 @@ import { haversineKm } from './lib/geo.js';
 import { createMap, startSpin } from './ui/map.js';
 import {
   setupLayers, setVisible, setPlatesVisible, setCategoryData, setFireDays, setSelection, setFeltRings, setArea,
-  setNearCircle, StormMarkers, PulseMarkers, INTERACTIVE, onNearSide, setHistory, setContextVisible, setPressureData, setIsotherm, setWindArrows, setStreamlines, refreshWindField, setWaveLines, refreshWaveField,
+  setNearCircle, StormMarkers, PulseMarkers, INTERACTIVE, onNearSide, setHistory, setContextVisible, setPressureData, setIsotherm, setWindArrows, setStreamlines, refreshWindField, setWindFill, setWaveLines, refreshWaveField,
 } from './ui/layers.js';
 import { renderSidebar, updateSidebar } from './ui/sidebar.js';
 import { renderEventPanel, nowHTML, renderNearPanel, historyHTML } from './ui/panel.js';
@@ -36,7 +35,8 @@ import { buildFicha, areaLabel, fontesFor, fontesLinha, descreverDados, PUBLIC_U
 import { StoryPlayer, storiesDrawerHTML } from './ui/story.js';
 import { readHash, buildHash, writeHash, copyLink } from './ui/share.js';
 import { buildToday, todayHTML, todayText, todayPNG } from './ui/today.js';
-import { getItem } from './lib/store.js';
+import { getItem, setItem } from './lib/store.js';
+import { registerWindFieldProtocol, setFieldGrid } from './ui/windfield.js';
 
 const $ = (id) => document.getElementById(id);
 const NEAR_KM = 300;
@@ -54,6 +54,7 @@ const state = {
   ctx: { pressao: false, vento: false, chuva: false, sst: false, fundo: false },
   ctxMode: { vento: 'linhas', chuva: 'sat', sst: 'temp' },
   meteo: null,
+  windFill: getItem('pulso-vento-mancha') === '1', // força do vento em mancha de cor (em vez da cor das linhas)
   waves: null, // grelha de ondas da NOAA (GFS-Wave)
   rainTime: null,
   rainSatDaily: false, // recurso: média diária se a animação por satélite falhar
@@ -194,9 +195,9 @@ function updateWindArrows() {
 const ctxLoaders = {
   async vento() {
     await ensureMeteo();
-    particles.setGrid(state.meteo);
     setFieldGrid(state.meteo);
     refreshWindField(map);
+    particles.setGrid(state.meteo);
     windKey = '';
     updateWindArrows();
   },
@@ -344,6 +345,7 @@ function currentHash() {
       ctx: Object.keys(state.ctx).filter((k) => state.ctx[k]).map((k) => (state.ctxMode[k] && state.ctxMode[k] !== DEFAULT_MODE[k] ? `${k}:${state.ctxMode[k]}` : k)),
       plates: state.plates && !state.platesAuto,
       range: timeline.range,
+      windFill: state.ctx.vento && state.windFill,
   });
 }
 
@@ -407,6 +409,7 @@ async function applyInitialHash() {
   }
   if (h.p) state.plates = true;
   if (h.t) timeline.setRange(h.t);
+  if (h.vm) state.windFill = true;
   for (const item of h.c ?? []) {
     const [c, mode] = item.split(':');
     if (c in state.ctx) setContext(c, true, mode && ['linhas', 'anim', 'setas', 'sat', 'radar', 'temp', 'anom'].includes(mode) ? mode : undefined);
@@ -553,7 +556,7 @@ function refreshSidebar() {
 function legendOpts() {
   return {
     on: state.on, plates: state.plates, ctx: state.ctx, mode: state.ctxMode, meteo: state.meteo?.meta,
-    rainTime: state.rainTime, rainDaily: state.rainSatDaily,
+    rainTime: state.rainTime, rainDaily: state.rainSatDaily, windFill: state.windFill,
   };
 }
 
@@ -585,7 +588,7 @@ function isolineFicha({ title, sub, defaults, lote = null, exportCount = null })
     story: player.active ? player.story : null, stepIndex: player.i, stepCount: player.story?.steps.length, step: player.active ? player.story.steps[player.i] : null,
     ev, catName: ev ? CATS[ev.cat].nome : null, catIcon: ev ? CATS[ev.cat].icon : null,
     explanation: ev && state.explanation?.ev === ev ? state.explanation.ex : null,
-    on: [...state.on], plates: state.plates, ctx: { ...state.ctx }, mode: { ...state.ctxMode },
+    on: [...state.on], plates: state.plates, ctx: { ...state.ctx }, mode: { ...state.ctxMode }, windFill: state.windFill,
     meteoValid: state.meteo?.meta?.valid ? Date.parse(state.meteo.meta.valid) : null, meteoCoarse: !!state.meteo?.meta?.coarse,
     waveGrid: !!state.waves, waveValid: state.waves ? Date.parse(state.waves.meta.valid) : null,
     rainTime: state.rainTime, hist: state.hist?.length > 0,
@@ -618,6 +621,12 @@ function render() {
       sub.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
     }
   }
+  // força do vento: cor das linhas (por omissão) ou mancha de cor (opção); no modo «Setas» a cor está nas setas
+  const fill = state.ctx.vento && state.windFill && state.ctxMode.vento !== 'setas';
+  setWindFill(map, fill);
+  particles?.setColored(!state.windFill);
+  $('opt-vento').hidden = !state.ctx.vento || state.ctxMode.vento === 'setas';
+  $('vento-mancha').checked = state.windFill;
   updateWaveLines();
   const wantParticles = state.ctx.vento && state.ctxMode.vento === 'anim' && !!state.meteo;
   if (wantParticles && !particles.on) { particles.setGrid(state.meteo); particles.start(); }
@@ -932,6 +941,13 @@ async function boot() {
   });
   $('toggle-plates').addEventListener('click', () => { touched = true; state.plates = !state.plates; state.platesAuto = false; render(); });
   for (const name of Object.keys(state.ctx)) $(`toggle-${name}`).addEventListener('click', () => toggleContext(name));
+  $('vento-mancha').addEventListener('change', (e) => {
+    touched = true;
+    state.windFill = e.target.checked;
+    setItem('pulso-vento-mancha', state.windFill ? '1' : '');
+    render();
+    syncHash();
+  });
   $('sidebar').addEventListener('click', (e) => {
     const b = e.target.closest('[data-ctx][data-mode]');
     if (!b) return;
