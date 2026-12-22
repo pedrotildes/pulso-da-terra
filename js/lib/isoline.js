@@ -265,7 +265,8 @@ const LAYER_ALT = {
   chuva: 'a chuva (dos tons verdes, chuva fraca, aos violetas, chuva muito forte)',
   sst: 'a temperatura da superfície do mar',
   sstAnom: 'a diferença da temperatura do mar face ao normal (azul, mais frio; vermelho, mais quente)',
-  ondulacao: 'a altura das ondas (cores) e o sentido em que viajam (tracejado)',
+  ondulacao: 'a altura das ondas (cor do tracejado: ciano, até 2 m; anil e violeta, mais altas) e o sentido em que viajam',
+  ondulacaoMancha: 'a altura das ondas (cores de fundo) e o sentido em que viajam (tracejado)',
   sismo: 'os sismos de magnitude 2,5 ou mais (cor = profundidade, tamanho = magnitude)',
   vulcao: 'os vulcões ativos (triângulos)', tempestade: 'os ciclones tropicais e os seus trajetos', incendio: 'os focos de incêndio vistos por satélite',
   cheia: 'as cheias em curso', seca: 'as secas em curso', calor: 'a temperatura face ao normal', ar: 'a qualidade do ar nas cidades',
@@ -287,7 +288,7 @@ function textoMapa(x) {
   if (x.ctx.pressao) L.push(`〽️ A pressão ao nível do mar prevista pelo modelo GFS da NOAA${para(x.meteoValid)}. As isóbaras ligam os pontos com a mesma pressão: A marca os anticiclones e B as depressões.`);
   if (x.on.includes('ondulacao')) {
     L.push(x.waveGrid
-      ? `〰️ A ondulação prevista pelo modelo de ondas WaveWatch III da NOAA${para(x.waveValid)}. As cores mostram a altura das ondas e o tracejado o caminho que fazem até à costa.`
+      ? `〰️ A ondulação prevista pelo modelo de ondas WaveWatch III da NOAA${para(x.waveValid)}. ${x.waveFill ? 'As cores de fundo mostram a altura das ondas e o tracejado o caminho que fazem até à costa.' : 'O tracejado mostra o caminho das ondas até à costa e a cor a sua altura.'}`
       : '〰️ A altura das ondas e o sentido em que viajam.');
   }
   if (x.ctx.chuva) {
@@ -390,7 +391,7 @@ export function buildFicha(x) {
     tags.add(categoria === 'analise' ? '#geografia' : '#tempo');
   }
 
-  const camadas = [...ctxOn.map((k) => (k === 'sst' && x.mode.sst === 'anom' ? 'sstAnom' : k === 'vento' && x.windFill && x.mode.vento !== 'setas' ? 'ventoMancha' : k === 'nuvens' && x.forecast ? 'nuvensModelo' : k)), ...x.on, ...(x.plates ? ['plates'] : [])]
+  const camadas = [...ctxOn.map((k) => (k === 'sst' && x.mode.sst === 'anom' ? 'sstAnom' : k === 'vento' && x.windFill && x.mode.vento !== 'setas' ? 'ventoMancha' : k === 'nuvens' && x.forecast ? 'nuvensModelo' : k)), ...x.on.map((c) => (c === 'ondulacao' && x.waveFill && x.waveGrid ? 'ondulacaoMancha' : c)), ...(x.plates ? ['plates'] : [])]
     .map((k) => LAYER_ALT[k]).filter(Boolean);
   const marca = x.kind === 'evento' && x.ev?.cat === 'sismo' ? ', com o sismo assinalado' : '';
   let alt = `Mapa ${x.area.de}${marca}: ${camadas.length ? camadas.join('; ') : 'imagem de satélite da NASA'}.`;

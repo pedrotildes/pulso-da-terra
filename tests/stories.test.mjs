@@ -35,6 +35,7 @@ test('links: o hash volta a dar o mesmo estado', () => {
   assert.equal(r.t, '30d');
   assert.equal(readHash(buildHash({ center: { lng: 0, lat: 0 }, zoom: 2, layers: [], ctx: ['vento'], windFill: true })).vm, true);
   assert.equal(r.vm, false);
+  assert.equal(readHash(buildHash({ center: { lng: 0, lat: 0 }, zoom: 2, layers: ['ondulacao'], ctx: [], waveFill: true })).om, true);
   const s = readHash(buildHash({ story: 'acores', step: 2 }));
   assert.equal(s.historia, 'acores');
   assert.equal(s.passo, 2);

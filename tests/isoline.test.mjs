@@ -130,6 +130,12 @@ test('legenda: os mesmos blocos no ecrã e nas imagens; nas imagens, sem dicas d
   const mancha = legendBlocks({ on: new Set(), plates: false, ctx: { vento: true }, mode: { vento: 'linhas' }, windFill: true });
   assert.equal(mancha[0].bars[0].colors.length, 8);
   assert.match(mancha[0].text, /cores de fundo = força/);
+  // ondas: por omissão a cor do tracejado (8 cores); com a opção, a mancha de cor
+  const ondas = legendBlocks({ on: new Set(['ondulacao']), plates: false, ctx: {} });
+  assert.equal(ondas[0].bars[0].colors[0], '#94a3b8');
+  assert.match(ondas[0].note, /cor = altura/);
+  const ondasMancha = legendBlocks({ on: new Set(['ondulacao']), plates: false, ctx: {}, waveFill: true });
+  assert.match(ondasMancha[0].note, /Cores de fundo = altura/);
   const fig = figureBlocks(blocks);
   assert.ok(fig.every((b) => !b.tip));
   assert.equal(fig[0].title, 'Vento a 10 m');

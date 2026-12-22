@@ -6,7 +6,7 @@ import { feltRadiiKm } from '../lib/impact.js';
 import { windColorExpr } from './windcolors.js';
 import { fieldTiles } from './windfield.js';
 import { cloudFieldTiles } from './clouds.js';
-import { waveFieldTiles } from './wavefield.js';
+import { waveFieldTiles, waveColorExpr } from './wavefield.js';
 
 const EMPTY = { type: 'FeatureCollection', features: [] };
 const fc = (features) => ({ type: 'FeatureCollection', features });
@@ -25,7 +25,7 @@ export const LAYERS = {
   seca: ['seca-halo', 'seca'],
   calor: ['calor-field', 'calor-wave'],
   ar: ['ar-glow', 'ar'],
-  ondulacao: ['wave-field', 'wave-lines', 'wave-arrows', 'ondulacao'], // grelha NOAA (linhas + cores) ou, em recurso, setas
+  ondulacao: ['wave-lines', 'wave-arrows', 'ondulacao'], // grelha NOAA (tracejado colorido; 'wave-field' é a opção «Mancha de cor») ou, em recurso, setas
 };
 /** No globo, esconde marcadores HTML que estão do lado de trás da Terra. */
 export function onNearSide(map, lon, lat) {
@@ -185,15 +185,15 @@ export function setupLayers(map, { plates, volcanoesGJ }) {
   }, paint: { 'icon-color': windColorExpr(), 'icon-opacity': ['interpolate', ['linear'], ['get', 'ws'], 0, 0.55, 40, 0.95] } });
   // Linhas de propagação das ondas (tracejado ciano, para não se confundir com o vento)
   add({ id: 'wave-lines', type: 'line', source: 'src-wavelines', layout: { visibility: 'none', 'line-cap': 'round', 'line-join': 'round' }, paint: {
-    'line-color': '#c7f9ff', 'line-dasharray': [2.5, 1.5],
-    'line-opacity': ['interpolate', ['linear'], ['get', 'ws'], 0, 0.4, 3, 0.7, 6, 0.95],
+    'line-color': waveColorExpr(), 'line-dasharray': [2.5, 1.5],
+    'line-opacity': ['interpolate', ['linear'], ['get', 'ws'], 0, 0.5, 3, 0.8, 6, 0.95],
     'line-width': ['interpolate', ['linear'], ['get', 'ws'], 0, 0.7, 2, 1.1, 4, 1.7, 8, 2.6],
   } });
   add({ id: 'wave-arrows', type: 'symbol', source: 'src-wavelines', filter: ['get', 'arrow'], layout: {
     visibility: 'none', 'symbol-placement': 'line-center', 'icon-image': 'chevron', 'icon-allow-overlap': true, 'icon-ignore-placement': true,
     'icon-rotation-alignment': 'map', 'icon-keep-upright': false,
     'icon-size': ['interpolate', ['linear'], ['get', 'ws'], 0, 0.3, 3, 0.42, 8, 0.6],
-  }, paint: { 'icon-color': '#c7f9ff', 'icon-opacity': 0.9 } });
+  }, paint: { 'icon-color': waveColorExpr(), 'icon-opacity': 0.9 } });
   add({ id: 'wind', type: 'symbol', source: 'src-wind', layout: {
     visibility: 'none', 'icon-image': 'arrow', 'icon-allow-overlap': true, 'icon-rotation-alignment': 'map',
     'icon-rotate': ['+', ['get', 'wd'], 180], 'icon-size': ['interpolate', ['linear'], ['get', 'ws'], 0, 0.22, 30, 0.45, 80, 0.85],
@@ -435,6 +435,16 @@ export function refreshCloudField(map) {
 
 export function refreshWindField(map) {
   map.getSource('wind-field')?.setTiles([fieldTiles()]);
+}
+
+let waveFillShown = null;
+/** A altura das ondas: na cor do tracejado (por omissão) ou numa mancha de cor, com o tracejado ciano-claro (opção). */
+export function setWaveFill(map, fill) {
+  if (fill === waveFillShown) return;
+  waveFillShown = fill;
+  map.setLayoutProperty('wave-field', 'visibility', fill ? 'visible' : 'none');
+  map.setPaintProperty('wave-lines', 'line-color', fill ? '#c7f9ff' : waveColorExpr());
+  map.setPaintProperty('wave-arrows', 'icon-color', fill ? '#c7f9ff' : waveColorExpr());
 }
 
 let windFillShown = null;

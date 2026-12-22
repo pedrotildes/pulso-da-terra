@@ -14,6 +14,16 @@ export const WAVE_RAMP = [
   [11, [253, 244, 255, 0.82]],
 ];
 
+/**
+ * A altura das ondas na cor do tracejado (m): tons frios e claros que se leem sobre o mar escuro,
+ * do cinzento-azulado (mar calmo) ao ciano, anil, violeta e quase branco (ondas enormes).
+ */
+export const WAVE_LINE_COLORS = [
+  [0, '#94a3b8'], [1, '#a5f3fc'], [2, '#22d3ee'], [3, '#38bdf8'], [4.5, '#818cf8'], [6, '#c084fc'], [8, '#f0abfc'], [11, '#ffffff'],
+];
+/** Expressão do MapLibre: a cor pela altura (propriedade `ws`, em metros). */
+export const waveColorExpr = (prop = 'ws') => ['interpolate', ['linear'], ['get', prop], ...WAVE_LINE_COLORS.flat()];
+
 const SIZE = 64;
 
 export function waveFieldPixels(grid, z, x, y, size = SIZE) {

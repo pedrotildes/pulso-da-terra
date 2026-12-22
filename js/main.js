@@ -22,7 +22,7 @@ import { haversineKm } from './lib/geo.js';
 import { createMap, startSpin } from './ui/map.js';
 import {
   setupLayers, setVisible, setPlatesVisible, setCategoryData, setFireDays, setSelection, setFeltRings, setArea,
-  setNearCircle, StormMarkers, PulseMarkers, INTERACTIVE, onNearSide, setHistory, setContextVisible, setPressureData, setIsotherm, setWindArrows, setStreamlines, refreshWindField, refreshCloudField, setWindFill, setWaveLines, refreshWaveField,
+  setNearCircle, StormMarkers, PulseMarkers, INTERACTIVE, onNearSide, setHistory, setContextVisible, setPressureData, setIsotherm, setWindArrows, setStreamlines, refreshWindField, refreshCloudField, setWindFill, setWaveFill, setWaveLines, refreshWaveField,
 } from './ui/layers.js';
 import { renderSidebar, updateSidebar } from './ui/sidebar.js';
 import { renderEventPanel, nowHTML, renderNearPanel, historyHTML } from './ui/panel.js';
@@ -57,6 +57,7 @@ const state = {
   ctxMode: { vento: 'linhas', chuva: 'sat', sst: 'temp' },
   meteo: null,
   windFill: getItem('pulso-vento-mancha') === '1', // força do vento em mancha de cor (em vez da cor das linhas)
+  waveFill: getItem('pulso-ondas-mancha') === '1', // altura das ondas em mancha de cor (em vez da cor do tracejado)
   waves: null, // grelha de ondas da NOAA (GFS-Wave)
   rainTime: null,
   rainSatDaily: false, // recurso: média diária se a animação por satélite falhar
@@ -357,6 +358,7 @@ function currentHash() {
       plates: state.plates && !state.platesAuto,
       range: timeline.range,
       windFill: state.ctx.vento && state.windFill,
+      waveFill: state.on.has('ondulacao') && state.waveFill,
   });
 }
 
@@ -421,6 +423,7 @@ async function applyInitialHash() {
   if (h.p) state.plates = true;
   if (h.t) timeline.setRange(h.t);
   if (h.vm) state.windFill = true;
+  if (h.om) state.waveFill = true;
   for (const item of h.c ?? []) {
     const [c, mode] = item.split(':');
     if (c in state.ctx) setContext(c, true, mode && ['linhas', 'anim', 'setas', 'sat', 'radar', 'temp', 'anom'].includes(mode) ? mode : undefined);
@@ -569,6 +572,7 @@ function legendOpts() {
     on: state.on, plates: state.plates, ctx: state.ctx, mode: state.ctxMode, meteo: state.meteo?.meta,
     rainTime: state.rainTime, rainDaily: state.rainSatDaily, windFill: state.windFill,
     cloudMode: timeline.mode === 'forecast' ? 'modelo' : 'sat', cloudTime: state.cloudTime,
+    waveFill: state.waveFill, waveGrid: !!state.waves,
   };
 }
 
@@ -600,7 +604,7 @@ function isolineFicha({ title, sub, defaults, lote = null, exportCount = null })
     story: player.active ? player.story : null, stepIndex: player.i, stepCount: player.story?.steps.length, step: player.active ? player.story.steps[player.i] : null,
     ev, catName: ev ? CATS[ev.cat].nome : null, catIcon: ev ? CATS[ev.cat].icon : null,
     explanation: ev && state.explanation?.ev === ev ? state.explanation.ex : null,
-    on: [...state.on], plates: state.plates, ctx: { ...state.ctx }, mode: { ...state.ctxMode }, windFill: state.windFill,
+    on: [...state.on], plates: state.plates, ctx: { ...state.ctx }, mode: { ...state.ctxMode }, windFill: state.windFill, waveFill: state.waveFill,
     forecast: timeline.mode === 'forecast', cloudTime: state.cloudTime,
     meteoValid: state.meteo?.meta?.valid ? Date.parse(state.meteo.meta.valid) : null, meteoCoarse: !!state.meteo?.meta?.coarse,
     waveGrid: !!state.waves, waveValid: state.waves ? Date.parse(state.waves.meta.valid) : null,
@@ -640,6 +644,14 @@ function render() {
   particles?.setColored(!state.windFill);
   $('opt-vento').hidden = !state.ctx.vento || state.ctxMode.vento === 'setas';
   $('vento-mancha').checked = state.windFill;
+  // altura das ondas: cor do tracejado (por omissão) ou mancha de cor (opção); só com a grelha da NOAA
+  const waveGridOn = state.on.has('ondulacao') && !!state.waves;
+  setWaveFill(map, waveGridOn && state.waveFill);
+  const optOndas = $('opt-ondas'); // aparece no menu depois do primeiro desenho do mapa
+  if (optOndas) {
+    optOndas.hidden = !waveGridOn;
+    $('ondas-mancha').checked = state.waveFill;
+  }
   updateWaveLines();
   const wantParticles = state.ctx.vento && state.ctxMode.vento === 'anim' && !!state.meteo;
   if (wantParticles && !particles.on) { particles.setGrid(state.meteo); particles.start(); }
@@ -963,6 +975,16 @@ async function boot() {
   });
   $('toggle-plates').addEventListener('click', () => { touched = true; state.plates = !state.plates; state.platesAuto = false; render(); });
   for (const name of Object.keys(state.ctx)) $(`toggle-${name}`).addEventListener('click', () => toggleContext(name));
+  // opção «Mancha de cor» da ondulação, logo a seguir ao botão da camada no menu
+  $('layer-list').querySelector('[data-cat="ondulacao"]').insertAdjacentHTML('afterend',
+    '<label class="ctx-opt" id="opt-ondas" hidden title="A altura das ondas numa mancha de cor por baixo (o tracejado fica ciano-claro)"><input type="checkbox" id="ondas-mancha"> Mancha de cor</label>');
+  $('ondas-mancha').addEventListener('change', (e) => {
+    touched = true;
+    state.waveFill = e.target.checked;
+    setItem('pulso-ondas-mancha', state.waveFill ? '1' : '');
+    render();
+    syncHash();
+  });
   $('vento-mancha').addEventListener('change', (e) => {
     touched = true;
     state.windFill = e.target.checked;

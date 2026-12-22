@@ -244,3 +244,11 @@ test('nuvens: infravermelho → branco transparente; horas de 3 em 3; nebulosida
   const s = smoothCover({ nx: 5, ny: 4, c });
   assert.ok(s[1 * 5 + 0] > 0 && s[1 * 5 + 0] < 90 && s[1 * 5 + 4] > 0);
 });
+
+test('cores do tracejado das ondas: da calma (cinzento-azulado) às ondas enormes (branco)', async () => {
+  const { WAVE_LINE_COLORS, waveColorExpr } = await import('../js/ui/wavefield.js');
+  assert.deepEqual(WAVE_LINE_COLORS[0], [0, '#94a3b8']);
+  assert.deepEqual(WAVE_LINE_COLORS.at(-1), [11, '#ffffff']);
+  assert.ok(WAVE_LINE_COLORS.every(([v], i) => i === 0 || v > WAVE_LINE_COLORS[i - 1][0]));
+  assert.deepEqual(waveColorExpr().slice(0, 3), ['interpolate', ['linear'], ['get', 'ws']]);
+});

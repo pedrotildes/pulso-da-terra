@@ -3,7 +3,7 @@ import { EAQI_LEVELS } from '../lib/aqi.js';
 import { RAIN_RAMP, SNOW_RAMP } from './raincolors.js';
 import { WIND_COLORS } from './windcolors.js';
 import { WIND_RAMP } from './windfield.js';
-import { WAVE_RAMP } from './wavefield.js';
+import { WAVE_RAMP, WAVE_LINE_COLORS } from './wavefield.js';
 
 const rampColors = (ramp) => ramp.map(([, [r, g, b]]) => `rgb(${r | 0},${g | 0},${b | 0})`);
 const fmtUTC = (t) => new Date(t).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' });
@@ -14,7 +14,7 @@ const fmtShort = (t) => new Date(t).toLocaleString('pt-PT', { day: 'numeric', mo
  * Cada bloco: { title, text?, time?, keys?: [cor, letra, rótulo][], bars?: {colors, ends}[], swatches?: [cor, rótulo][],
  *   note?: também nas imagens, tip?: só no ecrã (instruções de toque), figOnly?: só nas imagens, simple?: sem escala de cores }
  */
-export function legendBlocks({ on, plates, ctx = {}, mode = {}, rainTime = null, rainDaily = false, meteo = null, windFill = false, cloudMode = 'sat', cloudTime = null }) {
+export function legendBlocks({ on, plates, ctx = {}, mode = {}, rainTime = null, rainDaily = false, meteo = null, windFill = false, cloudMode = 'sat', cloudTime = null, waveFill = false, waveGrid = true }) {
   const B = [];
   const gfs = meteo && !meteo.coarse ? `NOAA GFS, ${fmtShort(meteo.valid)}` : '';
   if (ctx.pressao) {
@@ -85,8 +85,11 @@ export function legendBlocks({ on, plates, ctx = {}, mode = {}, rainTime = null,
   }
   if (on.has('ar')) B.push({ title: '🌫️ Índice europeu de qualidade do ar', swatches: EAQI_LEVELS.map((l) => [l.color, l.label]) });
   if (on.has('ondulacao')) {
-    B.push({ title: '〰️ Altura das ondas', bars: [{ colors: rampColors(WAVE_RAMP), ends: ['<1 m', '3', '6', '11 m'] }],
-      note: 'Tracejado = para onde viajam as ondas', tip: 'Toca no mar para saber mais.' });
+    B.push(waveFill || !waveGrid
+      ? { title: '〰️ Altura das ondas', bars: [{ colors: rampColors(WAVE_RAMP), ends: ['<1 m', '3', '6', '11 m'] }],
+        note: waveGrid ? 'Cores de fundo = altura · tracejado = para onde viajam as ondas' : 'Setas = para onde vão as ondas', tip: waveGrid ? 'Toca no mar para saber mais.' : undefined }
+      : { title: '〰️ Altura das ondas', bars: [{ colors: WAVE_LINE_COLORS.map(([, c]) => c), ends: ['calmo', '3', '6', '11 m'] }],
+        note: 'Tracejado = para onde viajam as ondas · cor = altura', tip: 'Toca no mar para saber mais.' });
   }
   if (on.has('incendio')) B.push({ title: '🔥 Incêndios', text: 'Pontos laranja: focos de calor vistos por satélite (VIIRS) · 🔥 = incêndios reportados', simple: true });
   // Só nas imagens: no ecrã reconhecem-se pelos ícones do menu
