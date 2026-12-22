@@ -38,6 +38,8 @@ test('fontes: só as dos dados visíveis, agrupadas, e nunca o nome da app', () 
   assert.match(h, /^NASA \(EONET, FIRMS, GPM IMERG, Blue Marble\) · GDACS · Smithsonian Global Volcanism Program · © OpenStreetMap$/);
   assert.ok(!/pulso/i.test(f + g + h));
   assert.equal(fontesLinha(fontesFor({ ctx: { fundo: true } })), 'EMODnet Bathymetry; NASA Blue Marble; © OpenStreetMap');
+  assert.equal(fontesLinha(fontesFor({ ctx: { nuvens: true } })), 'EUMETSAT; NASA Blue Marble; © OpenStreetMap');
+  assert.equal(fontesLinha(fontesFor({ ctx: { nuvens: true }, forecast: true })), 'NOAA GFS; NASA Blue Marble; © OpenStreetMap');
 });
 
 test('categorias: previsão (só modelo), tempo (agora em Portugal), análise (o resto)', () => {
@@ -49,6 +51,8 @@ test('categorias: previsão (só modelo), tempo (agora em Portugal), análise (o
   assert.equal(categoriaFor({ kind: 'evento', ev: { id: 'us-2', lat: 36, lon: 140, time: now }, now }), 'analise');
   assert.equal(categoriaFor({ kind: 'mapa', ctx: { vento: true, pressao: true } }), 'previsao');
   assert.equal(categoriaFor({ kind: 'mapa', on: new Set(['ondulacao']), waveGrid: true }), 'previsao');
+  assert.equal(categoriaFor({ kind: 'mapa', ctx: { nuvens: true }, forecast: true }), 'previsao'); // nebulosidade do GFS
+  assert.equal(categoriaFor({ kind: 'mapa', ctx: { nuvens: true } }), 'analise'); // satélite
   assert.equal(categoriaFor({ kind: 'mapa', ctx: { chuva: true }, center: { lat: 39.5, lng: -8 }, zoom: 6 }), 'tempo');
   assert.equal(categoriaFor({ kind: 'mapa', on: new Set(['sismo']), center: { lat: 20, lng: 0 }, zoom: 1.5 }), 'analise');
   assert.equal(validadeHoras('analise', 'historia'), 336);

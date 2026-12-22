@@ -22,7 +22,7 @@ import { haversineKm } from './lib/geo.js';
 import { createMap, startSpin } from './ui/map.js';
 import {
   setupLayers, setVisible, setPlatesVisible, setCategoryData, setFireDays, setSelection, setFeltRings, setArea,
-  setNearCircle, StormMarkers, PulseMarkers, INTERACTIVE, onNearSide, setHistory, setContextVisible, setPressureData, setIsotherm, setWindArrows, setStreamlines, refreshWindField, setWindFill, setWaveLines, refreshWaveField,
+  setNearCircle, StormMarkers, PulseMarkers, INTERACTIVE, onNearSide, setHistory, setContextVisible, setPressureData, setIsotherm, setWindArrows, setStreamlines, refreshWindField, refreshCloudField, setWindFill, setWaveLines, refreshWaveField,
 } from './ui/layers.js';
 import { renderSidebar, updateSidebar } from './ui/sidebar.js';
 import { renderEventPanel, nowHTML, renderNearPanel, historyHTML } from './ui/panel.js';
@@ -37,6 +37,7 @@ import { readHash, buildHash, writeHash, copyLink } from './ui/share.js';
 import { buildToday, todayHTML, todayText, todayPNG } from './ui/today.js';
 import { getItem, setItem } from './lib/store.js';
 import { registerWindFieldProtocol, setFieldGrid } from './ui/windfield.js';
+import { registerCloudProtocols, cloudFrames, setCloudGrid } from './ui/clouds.js';
 
 const $ = (id) => document.getElementById(id);
 const NEAR_KM = 300;
@@ -51,7 +52,8 @@ const state = {
   cursor: Date.now(),
   selected: null,
   ringsOn: true,
-  ctx: { pressao: false, vento: false, chuva: false, sst: false, fundo: false },
+  ctx: { pressao: false, vento: false, chuva: false, nuvens: false, sst: false, fundo: false },
+  cloudTime: null,
   ctxMode: { vento: 'linhas', chuva: 'sat', sst: 'temp' },
   meteo: null,
   windFill: getItem('pulso-vento-mancha') === '1', // força do vento em mancha de cor (em vez da cor das linhas)
@@ -62,7 +64,7 @@ const state = {
   byId: new Map(),
 };
 
-let map, timeline, storms, pulses, stopSpin, capture, player, particles, radar, satRain;
+let map, timeline, storms, pulses, stopSpin, capture, player, particles, radar, satRain, cloudSat;
 const DEFAULT_MODE = { vento: 'linhas', chuva: 'sat', sst: 'temp' };
 let hashReady = false;
 let touched = false; // só escreve o #... depois de o utilizador mexer em algo (não durante a rotação inicial)
@@ -209,6 +211,11 @@ const ctxLoaders = {
     drawPressure(grid, samples);
   },
   async fundo() {}, // só mosaicos (EMODnet): nada para carregar
+  async nuvens() {
+    // o satélite é uma animação (cloudSat); a grelha do GFS serve a nebulosidade no modo «Previsão»
+    const m = await ensureMeteo().catch(() => null);
+    if (m?.grid) { setCloudGrid(state.meteo ?? m.grid); refreshCloudField(map); }
+  },
   async sst() {
     const marine = await loadWaves(state.static.grid.ocean); // temperatura do mar nos pontos da Open-Meteo
     const pts = marine.filter((e) => e.extra?.sst != null).map((e) => ({ lat: e.lat, lon: e.lon, sst: e.extra.sst }));
@@ -244,7 +251,7 @@ async function loadForecastIndex() {
   } catch { /* sem previsão: fica só a hora atual */ }
 }
 
-const forecastMeteo = () => (state.ctx.pressao || state.ctx.vento) && !state.meteo?.meta?.coarse;
+const forecastMeteo = () => (state.ctx.pressao || state.ctx.vento || state.ctx.nuvens) && !state.meteo?.meta?.coarse;
 const forecastWaves = () => state.on.has('ondulacao') && !!state.wavesNow;
 
 function frameData(kind, i) {
@@ -256,6 +263,8 @@ function frameData(kind, i) {
 
 function applyMeteoGrid(grid) {
   state.meteo = grid;
+  setCloudGrid(grid);
+  if (state.ctx.nuvens) refreshCloudField(map);
   setFieldGrid(grid);
   refreshWindField(map);
   particles?.setGrid(grid);
@@ -309,6 +318,8 @@ function toggleContext(name) {
   touched = true;
   const p = setContext(name, !state.ctx[name]);
   if (state.ctx[name] && ['pressao', 'vento'].includes(name)) p.then(() => afterForecastLayer());
+  // as nuvens não mudam a linha do tempo (o satélite é «agora»); se já estiver na previsão, mostram a hora prevista
+  if (state.ctx[name] && name === 'nuvens' && timeline.mode === 'forecast') p.then(() => showForecastFrame(timeline.frame));
   return p;
 }
 function setContext(name, on, mode) {
@@ -557,6 +568,7 @@ function legendOpts() {
   return {
     on: state.on, plates: state.plates, ctx: state.ctx, mode: state.ctxMode, meteo: state.meteo?.meta,
     rainTime: state.rainTime, rainDaily: state.rainSatDaily, windFill: state.windFill,
+    cloudMode: timeline.mode === 'forecast' ? 'modelo' : 'sat', cloudTime: state.cloudTime,
   };
 }
 
@@ -568,7 +580,7 @@ function drawLegend() {
 function isolineSources() {
   return fontesFor({
     on: state.on, plates: state.plates, ctx: state.ctx, mode: state.ctxMode, meteoCoarse: !!state.meteo?.meta?.coarse,
-    waveGrid: !!state.waves, hist: state.hist?.length > 0,
+    waveGrid: !!state.waves, hist: state.hist?.length > 0, forecast: timeline.mode === 'forecast',
   });
 }
 
@@ -589,6 +601,7 @@ function isolineFicha({ title, sub, defaults, lote = null, exportCount = null })
     ev, catName: ev ? CATS[ev.cat].nome : null, catIcon: ev ? CATS[ev.cat].icon : null,
     explanation: ev && state.explanation?.ev === ev ? state.explanation.ex : null,
     on: [...state.on], plates: state.plates, ctx: { ...state.ctx }, mode: { ...state.ctxMode }, windFill: state.windFill,
+    forecast: timeline.mode === 'forecast', cloudTime: state.cloudTime,
     meteoValid: state.meteo?.meta?.valid ? Date.parse(state.meteo.meta.valid) : null, meteoCoarse: !!state.meteo?.meta?.coarse,
     waveGrid: !!state.waves, waveValid: state.waves ? Date.parse(state.waves.meta.valid) : null,
     rainTime: state.rainTime, hist: state.hist?.length > 0,
@@ -643,6 +656,12 @@ function render() {
   }
   if (!wantSat && satRain.timer) satRain.stop();
   map.setLayoutProperty('rain-sat', 'visibility', wantSat && state.rainSatDaily ? 'visible' : 'none');
+  // nuvens: satélite («agora», animação das últimas 24 h) ou nebulosidade do GFS (modo «Previsão»)
+  const fcMode = timeline.mode === 'forecast';
+  const wantCloudSat = state.ctx.nuvens && !fcMode;
+  if (wantCloudSat && !cloudSat.timer && !cloudSat.starting) cloudSat.start().catch((e) => toast(`⚠️ ${e.message}`));
+  if (!wantCloudSat && cloudSat.timer) cloudSat.stop();
+  map.setLayoutProperty('cloud-field', 'visibility', state.ctx.nuvens && fcMode && state.meteo?.c ? 'visible' : 'none');
   // Com a chuva ligada, o fundo fica mais escuro e menos saturado para os tons frios se destacarem.
   map.setPaintProperty('bluemarble', 'raster-brightness-max', state.ctx.chuva ? 0.45 : 0.62);
   map.setPaintProperty('bluemarble', 'raster-saturation', state.ctx.chuva ? -0.4 : -0.12);
@@ -844,6 +863,7 @@ async function boot() {
 
   registerRainProtocols();
   registerWindFieldProtocol();
+  registerCloudProtocols();
   registerWaveFieldProtocol();
   loader('A preparar o globo e as placas tectónicas…');
   try {
@@ -864,6 +884,8 @@ async function boot() {
     attribution: '<a href="https://www.rainviewer.com/" target="_blank" rel="noopener">Weather data by RainViewer</a>' });
   satRain = new RasterLoop(map, { prefix: 'imerg', loadFrames: () => imergFrames(6), onFrame: onRainFrame, maxzoom: 8, interval: 800, opacity: 1,
     refreshMs: 30 * 60e3, attribution: 'Chuva por satélite: NASA GPM IMERG (GIBS)' });
+  cloudSat = new RasterLoop(map, { prefix: 'nuvens', loadFrames: () => cloudFrames(6), onFrame: (t) => { state.cloudTime = t; drawLegend(); },
+    maxzoom: 7, interval: 750, opacity: 1, refreshMs: 30 * 60e3, before: 'cloud-field', attribution: 'Nuvens por satélite: © EUMETSAT' });
   map.on('moveend', updateWindArrows);
   map.on('moveend', updateWaveLines);
   storms = new StormMarkers(map, (e) => select(e));
@@ -1010,9 +1032,10 @@ async function boot() {
           pressao: ['Anticiclones e depressões', 'Pressão ao nível do mar · modelo GFS da NOAA'],
           sst: state.ctxMode.sst === 'anom' ? ['O mar mais quente (e mais frio) do que o normal', 'Anomalia da temperatura do mar · NASA'] : ['A temperatura do mar', 'Satélites · NASA GHRSST'],
           fundo: ['O fundo do mar', 'Profundidade e relevo submarino · EMODnet Bathymetry'],
+          nuvens: prev ? ['As nuvens previstas', 'Nebulosidade · modelo GFS da NOAA'] : ['As nuvens vistas do espaço', 'Satélites geoestacionários · EUMETSAT'],
         };
         const [title, sub] = T[ctxOn[0]];
-        const quando = ['vento', 'pressao'].includes(ctxOn[0]) && prev ? prev : new Date().toLocaleDateString('pt-PT', { day: 'numeric', month: 'long' });
+        const quando = ['vento', 'pressao', 'nuvens'].includes(ctxOn[0]) && prev ? prev : new Date().toLocaleDateString('pt-PT', { day: 'numeric', month: 'long' });
         return { title, sub: `${sub} · ${quando}` };
       }
       const names = [...state.on].map((c) => CATS[c].nome.toLowerCase());

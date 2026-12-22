@@ -25,7 +25,7 @@ python3 -m venv .venv && .venv/bin/pip install pygrib numpy
 .venv/bin/python tools/update_weather.py
 ```
 
-O programa descarrega do modelo GFS o vento a 10 m, a pressão e a chuva prevista (grelha de 1°, `data/meteo/gfs.json`)
+O programa descarrega do modelo GFS o vento a 10 m, a pressão, a chuva prevista e a nebulosidade total (grelha de 1°, `data/meteo/gfs.json`)
 e do modelo de ondas GFS-Wave a altura, o período e a direção das ondas (grelha de 0,5°, `data/meteo/waves.json`). Sem este ficheiro a app usa uma grelha grosseira da Open-Meteo. Requer ligação à Internet (os dados vêm em direto das fontes).
 Para a previsão animada guarda também as horas seguintes da mesma corrida, de 6 em 6 horas até +72 h, em
 `data/meteo/previsao/` (cerca de 200 KB comprimidos por hora; a app só as descarrega no modo «Previsão»).
@@ -45,6 +45,7 @@ Cloudflare Pages…). Não há chaves de API nem servidor próprio.
 | **Captura** — esconde a interface e exporta PNG (1:1, 4:5, 9:16, 16:9) com título, legenda, créditos e assinatura opcional — para redes sociais. Com «Para a isoline.earth», exporta só o mapa, a legenda das cores e os créditos dos dados (ver abaixo) | `js/ui/capture.js`, `js/lib/isoline.js` |
 | **Histórico sísmico** — ao clicar num sismo: os maiores desde 1900 num raio de 300 km (marcados no mapa), «o mais forte desde…» e quantos sismos M ≥ 5 há por ano | `js/data/usgs.js`, `js/ui/panel.js` |
 | **Pressão** — isóbaras de 4 em 4 hPa a partir do modelo GFS da NOAA, centros A/B clicáveis (anticiclone/depressão com explicação) | `js/lib/contour.js`, `js/lib/isolines.js` |
+| **Nuvens** — por satélite (infravermelho do EUMETSAT, animação das últimas 15 horas; quanto mais brancas, mais altas e frias; o nevoeiro e as nuvens muito baixas veem-se mal) e, no modo «Previsão», a nebulosidade total prevista pelo GFS, que se mexe com a pressão e o vento | `js/ui/clouds.js` |
 | **Ondulação** — cores da altura das ondas e linhas tracejadas a mostrar para onde viajam; tocar no mar abre o estado do mar nesse ponto | `js/data/waves.js`, `js/ui/wavefield.js` |
 | **Vento** — três modos: **linhas de corrente** regularmente espaçadas (com setas de sentido), **partículas animadas** (estilo Windy) ou setas cuja densidade se adapta ao zoom. A força do vento está na **cor das linhas e das partículas** (branco, fraco → amarelo, laranja, vermelho, magenta, forte), sem mancha de cor por baixo, para não tapar a chuva. Em alternativa, a opção **«Mancha de cor»** mostra a força numa mancha de cores por baixo, com as linhas e as partículas brancas (fica guardada no browser e no link) | `js/lib/streamlines.js`, `js/ui/windcolors.js`, `js/ui/windfield.js`, `js/ui/windparticles.js`, `js/lib/windarrows.js` |
 | **Chuva** — satélite (NASA GPM IMERG, últimas 3 h disponíveis, animado) ou radar (RainViewer, última hora, animado), ambos repintados na mesma escala de tons frios (verde → azul → violeta; neve a branco) | `js/ui/radar.js`, `js/ui/raincolors.js` |
@@ -67,6 +68,7 @@ Cloudflare Pages…). Não há chaves de API nem servidor próprio.
 | Pressão, vento e chuva prevista | NOAA GFS 1° (domínio público), via `tools/update_weather.py` |
 | Chuva observada | NASA GPM IMERG (GIBS) · radar RainViewer |
 | Temperatura do mar e anomalias | NASA GHRSST MUR / MUR25 (GIBS) · Open-Meteo Marine |
+| Nuvens | EUMETSAT, mosaico mundial de infravermelho dos satélites geoestacionários (View Service, de 3 em 3 h; crédito «© EUMETSAT») · na previsão, nebulosidade total do NOAA GFS |
 | Fundo do mar (batimetria) | EMODnet Bathymetry, DTM 2020 (mosaicos já sombreados; fora da Europa, GEBCO). Crédito: «EMODnet Bathymetry Consortium (2020)» |
 | Avisos em Portugal | IPMA |
 | Placas tectónicas | PB2002 (Bird, 2003) |

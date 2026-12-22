@@ -43,8 +43,8 @@ export async function imergFrames(n = 6, now = Date.now()) {
 }
 
 export class RasterLoop {
-  constructor(map, { prefix, loadFrames, attribution, interval = 650, opacity = 0.85, onFrame, maxzoom = 7, minzoom = 0, refreshMs = 10 * 60e3 }) {
-    Object.assign(this, { map, prefix, loadFrames, attribution, interval, opacity, onFrame, maxzoom, minzoom, refreshMs });
+  constructor(map, { prefix, loadFrames, attribution, interval = 650, opacity = 0.85, onFrame, maxzoom = 7, minzoom = 0, refreshMs = 10 * 60e3, before = 'plates-glow' }) {
+    Object.assign(this, { map, prefix, loadFrames, attribution, interval, opacity, onFrame, maxzoom, minzoom, refreshMs, before });
     this.ids = [];
     this.times = [];
     this.timer = null;
@@ -58,7 +58,7 @@ export class RasterLoop {
     frames.forEach((f, k) => {
       const id = `${this.prefix}-${k}`;
       this.map.addSource(id, { type: 'raster', tiles: [f.tiles], tileSize: f.tileSize ?? 256, maxzoom: this.maxzoom, attribution: k === 0 ? this.attribution : undefined });
-      this.map.addLayer({ id, type: 'raster', source: id, minzoom: this.minzoom, paint: { 'raster-opacity': 0, 'raster-opacity-transition': { duration: 250 }, 'raster-fade-duration': 0 } }, 'plates-glow');
+      this.map.addLayer({ id, type: 'raster', source: id, minzoom: this.minzoom, paint: { 'raster-opacity': 0, 'raster-opacity-transition': { duration: 250 }, 'raster-fade-duration': 0 } }, this.before);
       this.ids.push(id);
     });
     this.times = frames.map((f) => f.time);

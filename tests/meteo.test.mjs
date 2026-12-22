@@ -222,3 +222,25 @@ test('ondas: grelha descodifica, ignora terra e dá linhas que param na costa', 
     assert.equal(real.sampleAt(40, -4), null); // Madrid é terra
   }
 });
+
+test('nuvens: infravermelho → branco transparente; horas de 3 em 3; nebulosidade do GFS', async () => {
+  const { cloudAlpha, recolorCloud, threeHours, coverAlpha, cloudFieldPixels } = await import('../js/ui/clouds.js');
+  assert.equal(cloudAlpha(80), 0); // superfície quente: transparente
+  assert.ok(cloudAlpha(160) > 60 && cloudAlpha(160) < 160);
+  assert.equal(cloudAlpha(255), 235); // topo muito frio: quase opaco
+  const px = new Uint8ClampedArray([200, 200, 200, 255, 50, 50, 50, 255]);
+  recolorCloud(px);
+  assert.deepEqual([...px.slice(0, 3)], [245, 247, 250]);
+  assert.ok(px[3] > 150 && px[7] === 0);
+  const t = threeHours(Date.parse('2026-12-22T08:31:00Z'), 3).map((x) => new Date(x).toISOString().slice(11, 16));
+  assert.deepEqual(t, ['06:00', '03:00', '00:00']);
+  assert.equal(coverAlpha(25), 0);
+  assert.equal(coverAlpha(100), 150);
+  const half = cloudFieldPixels({ cloud: () => 65 }, 1, 0, 0, 4);
+  assert.ok(half[3] > 30 && half[3] < 80, String(half[3]));
+  // a suavização tira os degraus: um ponto isolado espalha-se pelos vizinhos (e dá a volta em longitude)
+  const { smoothCover } = await import('../js/ui/clouds.js');
+  const c = new Float32Array(5 * 4); c[1 * 5 + 0] = 90;
+  const s = smoothCover({ nx: 5, ny: 4, c });
+  assert.ok(s[1 * 5 + 0] > 0 && s[1 * 5 + 0] < 90 && s[1 * 5 + 4] > 0);
+});

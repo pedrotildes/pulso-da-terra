@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Descarrega do modelo GFS da NOAA (grelha global de 1°) o vento a 10 m, a pressão ao nível do mar
-e a precipitação, e grava-os de forma compacta em data/meteo/gfs.json. Do modelo de ondas GFS-Wave
+"""Descarrega do modelo GFS da NOAA (grelha global de 1°) o vento a 10 m, a pressão ao nível do mar,
+a precipitação e a nebulosidade total, e grava-os de forma compacta em data/meteo/gfs.json. Do modelo de ondas GFS-Wave
 (WaveWatch III, 0,25°) guarda a altura, a direção e o período das ondas em data/meteo/waves.json (grelha de 0,5°).
 
 Para a previsão animada (modo «Previsão» da linha do tempo) grava também as horas seguintes, de 6 em 6 horas
@@ -34,8 +34,8 @@ FORECAST_STEP_H = 6
 FORECAST_HOURS = 72
 
 FILTER = ("https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_1p00.pl?file=gfs.t{cc:02d}z.pgrb2.1p00.f{fh:03d}"
-          "&var_UGRD=on&var_VGRD=on&var_PRMSL=on&var_PRATE=on"
-          "&lev_10_m_above_ground=on&lev_mean_sea_level=on&lev_surface=on"
+          "&var_UGRD=on&var_VGRD=on&var_PRMSL=on&var_PRATE=on&var_TCDC=on"
+          "&lev_10_m_above_ground=on&lev_mean_sea_level=on&lev_surface=on&lev_entire_atmosphere=on"
           "&dir=%2Fgfs.{day}%2F{cc:02d}%2Fatmos")
 WAVE_FILTER = ("https://nomads.ncep.noaa.gov/cgi-bin/filter_gfswave.pl?file=gfswave.t{cc:02d}z.global.0p25.f{fh:03d}.grib2"
                "&var_HTSGW=on&var_DIRPW=on&var_PERPW=on&lev_surface=on&dir=%2Fgfs.{day}%2F{cc:02d}%2Fwave%2Fgridded")
@@ -104,7 +104,8 @@ def read_grib(raw, tmp_path, names):
     return fields
 
 
-GFS_NAMES = {"UGRD": "u", "VGRD": "v", "PRMSL": "p", "PRATE": "r", "10u": "u", "10v": "v", "prmsl": "p", "prate": "r"}
+GFS_NAMES = {"UGRD": "u", "VGRD": "v", "PRMSL": "p", "PRATE": "r", "TCDC": "c",
+             "10u": "u", "10v": "v", "prmsl": "p", "prate": "r", "tcc": "c"}
 
 
 def encode_gfs(raw, run, fh):
@@ -121,7 +122,7 @@ def encode_gfs(raw, run, fh):
         "valid": valid_iso(run, fh),
         "fh": fh,
         "nx": nx, "ny": ny, "lon0": -180, "lat0": 90, "d": 1,
-        # u, v: m/s × 2 em int8 · p: hPa × 10 − 10000 em int16 · r: mm/h em escala log (uint8)
+        # u, v: m/s × 2 em int8 · p: hPa × 10 − 10000 em int16 · r: mm/h em escala log (uint8) · c: nebulosidade em % (uint8)
         "u": b64(np.clip(np.round(fields["u"] * 2), -127, 127).astype(np.int8)),
         "v": b64(np.clip(np.round(fields["v"] * 2), -127, 127).astype(np.int8)),
         "p": b64(np.clip(np.round(fields["p"] / 10 - 10000), -32767, 32767).astype("<i2")),
@@ -129,6 +130,8 @@ def encode_gfs(raw, run, fh):
     if "r" in fields:
         mmh = np.clip(fields["r"], 0, None) * 3600
         out["r"] = b64(np.clip(np.round(np.log2(1 + mmh * 10) * 25), 0, 255).astype(np.uint8))
+    if "c" in fields:
+        out["c"] = b64(np.clip(np.round(np.nan_to_num(fields["c"])), 0, 100).astype(np.uint8))
     return out, fields
 
 

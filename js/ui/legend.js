@@ -14,7 +14,7 @@ const fmtShort = (t) => new Date(t).toLocaleString('pt-PT', { day: 'numeric', mo
  * Cada bloco: { title, text?, time?, keys?: [cor, letra, rótulo][], bars?: {colors, ends}[], swatches?: [cor, rótulo][],
  *   note?: também nas imagens, tip?: só no ecrã (instruções de toque), figOnly?: só nas imagens, simple?: sem escala de cores }
  */
-export function legendBlocks({ on, plates, ctx = {}, mode = {}, rainTime = null, rainDaily = false, meteo = null, windFill = false }) {
+export function legendBlocks({ on, plates, ctx = {}, mode = {}, rainTime = null, rainDaily = false, meteo = null, windFill = false, cloudMode = 'sat', cloudTime = null }) {
   const B = [];
   const gfs = meteo && !meteo.coarse ? `NOAA GFS, ${fmtShort(meteo.valid)}` : '';
   if (ctx.pressao) {
@@ -46,6 +46,15 @@ export function legendBlocks({ on, plates, ctx = {}, mode = {}, rainTime = null,
         bars: [{ colors: rampColors(RAIN_RAMP), ends: ['chuva fraca', '1', '10', '60 mm/h'] }, { colors: rampColors(SNOW_RAMP), ends: ['neve fraca', 'forte'] }],
         tip: 'Os satélites demoram algumas horas a publicar os dados.' });
     }
+  }
+  if (ctx.nuvens) {
+    B.push(cloudMode === 'modelo'
+      ? { title: '☁️ Nebulosidade prevista', text: 'Modelo GFS da NOAA',
+        bars: [{ colors: ['rgba(245,247,250,0)', 'rgba(245,247,250,0.21)', 'rgba(245,247,250,0.59)'], ends: ['30 %', '65', '100 %'] }],
+        note: 'Céu muito nublado mais branco' }
+      : { title: '☁️ Nuvens por satélite', text: 'Infravermelho · EUMETSAT', time: cloudTime ? fmtShort(cloudTime) : undefined,
+        bars: [{ colors: ['rgba(245,247,250,0)', 'rgba(245,247,250,0.5)', 'rgba(245,247,250,0.92)'], ends: ['baixas ou finas', 'altas e frias'] }],
+        note: 'Nevoeiro e nuvens muito baixas veem-se mal.' });
   }
   if (ctx.sst) {
     B.push(mode.sst === 'anom'

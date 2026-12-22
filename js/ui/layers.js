@@ -5,6 +5,7 @@ import { splitAtAntimeridian, circlePolygon, haversineKm } from '../lib/geo.js';
 import { feltRadiiKm } from '../lib/impact.js';
 import { windColorExpr } from './windcolors.js';
 import { fieldTiles } from './windfield.js';
+import { cloudFieldTiles } from './clouds.js';
 import { waveFieldTiles } from './wavefield.js';
 
 const EMPTY = { type: 'FeatureCollection', features: [] };
@@ -46,6 +47,7 @@ export const CONTEXT_LAYERS = {
   chuva: { sat: [], radar: [] }, // animações próprias (radar.js); 'rain-sat' (média diária) só como recurso
   sst: { temp: ['sst-raster', 'sst-iso', 'sst-iso-label'], anom: ['sst-anom'] },
   fundo: { _: ['fundo-raster'] },
+  nuvens: { _: [] }, // satélite: animação própria; previsão: 'cloud-field' (main.js escolhe conforme a linha do tempo)
 };
 
 export const INTERACTIVE = ['pcenters', 'sismo', 'holo', 'vulcao', 'storm-pts', 'storm-track', 'incendio', 'cheia', 'seca', 'calor-field', 'calor-wave', 'ar', 'ondulacao'];
@@ -102,6 +104,7 @@ export function setupLayers(map, { plates, volcanoesGJ }) {
   const dayB = new Date().toISOString().slice(0, 10);
   map.addSource('fires-d0', { type: 'raster', tiles: [URLS.firesWms(dayA)], tileSize: 256, maxzoom: 9, attribution: 'Focos de incêndio: NASA FIRMS / VIIRS NOAA-20' });
   map.addSource('wind-field', { type: 'raster', tiles: [fieldTiles()], tileSize: 256, maxzoom: 7 });
+  map.addSource('cloud-field', { type: 'raster', tiles: [cloudFieldTiles()], tileSize: 256, maxzoom: 6 });
   map.addSource('wave-field', { type: 'raster', tiles: [waveFieldTiles()], tileSize: 256, maxzoom: 7 });
   map.addSource('sst-anom', { type: 'raster', tiles: [URLS.sstAnom], tileSize: 256, maxzoom: 6, attribution: 'Anomalia da temperatura do mar: NASA GHRSST MUR25 (GIBS)' });
   map.addSource('rain-sat', { type: 'raster', tiles: [URLS.imerg.replace('https://', 'chuvasat://')], tileSize: 256, maxzoom: 6, attribution: 'Chuva por satélite: NASA GPM IMERG (GIBS)' });
@@ -135,6 +138,9 @@ export function setupLayers(map, { plates, volcanoesGJ }) {
     paint: { 'raster-opacity': 1, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } });
   // Mancha de cor da velocidade do vento (opção «Mancha de cor»; por baixo da chuva)
   add({ id: 'wind-field', type: 'raster', source: 'wind-field', layout: { visibility: 'none' },
+    paint: { 'raster-opacity': 1, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } });
+  // Nebulosidade prevista (modelo GFS; no modo «Previsão»). As nuvens por satélite são uma animação (radar.js) aqui por baixo.
+  add({ id: 'cloud-field', type: 'raster', source: 'cloud-field', layout: { visibility: 'none' },
     paint: { 'raster-opacity': 1, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } });
   // Chuva por satélite (GPM IMERG)
   add({ id: 'rain-sat', type: 'raster', source: 'rain-sat', layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.9, 'raster-fade-duration': 0 } });
@@ -421,6 +427,10 @@ export function setContextVisible(map, name, on, mode = '_') {
 
 export function setStreamlines(map, fcLines) {
   map.getSource('src-stream').setData(fcLines);
+}
+
+export function refreshCloudField(map) {
+  map.getSource('cloud-field')?.setTiles([cloudFieldTiles()]);
 }
 
 export function refreshWindField(map) {
