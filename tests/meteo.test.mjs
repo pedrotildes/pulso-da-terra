@@ -252,3 +252,23 @@ test('cores do tracejado das ondas: da calma (cinzento-azulado) às ondas enorme
   assert.ok(WAVE_LINE_COLORS.every(([v], i) => i === 0 || v > WAVE_LINE_COLORS[i - 1][0]));
   assert.deepEqual(waveColorExpr().slice(0, 3), ['interpolate', ['linear'], ['get', 'ws']]);
 });
+
+test('temperatura do ar: descodifica, dá cores e isotérmicas de 5 em 5 graus', async () => {
+  const { gridFromGFS } = await import('../js/data/gfs.js');
+  const { tempRGB, tempFieldPixels, TEMP_LEGEND } = await import('../js/ui/tempfield.js');
+  const { buildIsotherms } = await import('../js/lib/isolines.js');
+  const nx = 360, ny = 181, b64 = (a) => Buffer.from(a.buffer).toString('base64');
+  // quente no equador (30 °C), frio nos polos (−30 °C)
+  const t = new Uint8Array(nx * ny).map((_, k) => Math.round((30 - (Math.abs(90 - Math.floor(k / nx)) / 90) * 60 + 90) * 1.7));
+  const g = gridFromGFS({ nx, ny, lon0: -180, lat0: 90, d: 1, u: b64(new Int8Array(nx * ny)), v: b64(new Int8Array(nx * ny)), t: b64(t) });
+  assert.ok(Math.abs(g.temp(0, 10) - 30) < 0.5 && Math.abs(g.temp(45, 10)) < 0.5);
+  assert.ok(Number.isNaN(gridFromGFS({ nx: 1, ny: 1, d: 1, u: b64(new Int8Array(1)), v: b64(new Int8Array(1)) }).temp(0, 0)));
+  assert.deepEqual(tempRGB(-99), tempRGB(-50));
+  assert.deepEqual(tempRGB(99), tempRGB(50));
+  assert.equal(TEMP_LEGEND.length, 7); // −20 a 40 °C: os rótulos −20, 0, 20 e 40 ficam no sítio certo da barra
+  assert.equal(tempFieldPixels(g, 0, 0, 0, 4)[3], 190);
+  const iso = buildIsotherms(g).features;
+  assert.deepEqual([...new Set(iso.map((f) => f.properties.t))].sort((a, b) => a - b), [-20, -15, -10, -5, 0, 5, 10, 15, 20, 25]);
+  const zero = iso.filter((f) => f.properties.t === 0).flatMap((f) => f.geometry.coordinates);
+  assert.ok(zero.every(([, la]) => Math.abs(Math.abs(la) - 45) < 2)); // 0 °C a ~45° de latitude
+});

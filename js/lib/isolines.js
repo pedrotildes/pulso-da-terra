@@ -109,3 +109,16 @@ export function buildPressureFromGrid(grid, { step = 4, res = 2, factor = 2 } = 
   ];
   return { isobars: fc(isobars), centers };
 }
+
+/** Isotérmicas da temperatura do ar (°C), de `step` em `step` graus, a partir de uma MeteoGrid global com `t`. */
+export function buildIsotherms(grid, { step = 5, res = 2, factor = 2 } = {}) {
+  const sm = smoothField(grid.t, grid.nx, grid.ny, 2);
+  const at = (la, lo) => grid.sample(sm, la, lo);
+  const g = upsampleBicubic(wrapLon(makeGrid(range(-80, 80, res), range(-180, 180 - res, res), at)), factor);
+  const [mn, mx] = minMax(g.v);
+  const feats = [];
+  for (let level = Math.ceil(mn / step) * step; level <= mx; level += step) {
+    for (const line of contour(g, level)) for (const part of normalizeLine(line)) if (part.length > 5) feats.push(lineFeature(part, { t: level }));
+  }
+  return fc(feats);
+}

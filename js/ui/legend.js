@@ -3,6 +3,7 @@ import { EAQI_LEVELS } from '../lib/aqi.js';
 import { RAIN_RAMP, SNOW_RAMP } from './raincolors.js';
 import { WIND_COLORS } from './windcolors.js';
 import { WIND_RAMP } from './windfield.js';
+import { TEMP_LEGEND } from './tempfield.js';
 import { WAVE_RAMP, WAVE_LINE_COLORS } from './wavefield.js';
 
 const rampColors = (ramp) => ramp.map(([, [r, g, b]]) => `rgb(${r | 0},${g | 0},${b | 0})`);
@@ -14,7 +15,7 @@ const fmtShort = (t) => new Date(t).toLocaleString('pt-PT', { day: 'numeric', mo
  * Cada bloco: { title, text?, time?, keys?: [cor, letra, rótulo][], bars?: {colors, ends}[], swatches?: [cor, rótulo][],
  *   note?: também nas imagens, tip?: só no ecrã (instruções de toque), figOnly?: só nas imagens, simple?: sem escala de cores }
  */
-export function legendBlocks({ on, plates, ctx = {}, mode = {}, rainTime = null, rainDaily = false, meteo = null, windFill = false, cloudMode = 'sat', cloudTime = null, waveFill = false, waveGrid = true }) {
+export function legendBlocks({ on, plates, ctx = {}, mode = {}, rainTime = null, rainDaily = false, meteo = null, windFill = false, cloudMode = 'sat', cloudTime = null, waveFill = false, waveGrid = true, tempFill = true }) {
   const B = [];
   const gfs = meteo && !meteo.coarse ? `NOAA GFS, ${fmtShort(meteo.valid)}` : '';
   if (ctx.pressao) {
@@ -46,6 +47,10 @@ export function legendBlocks({ on, plates, ctx = {}, mode = {}, rainTime = null,
         bars: [{ colors: rampColors(RAIN_RAMP), ends: ['chuva fraca', '1', '10', '60 mm/h'] }, { colors: rampColors(SNOW_RAMP), ends: ['neve fraca', 'forte'] }],
         tip: 'Os satélites demoram algumas horas a publicar os dados.' });
     }
+  }
+  if (ctx.temp) {
+    B.push({ title: '🌤️ Temperatura do ar', text: `A 2 m do chão · ${tempFill ? 'isotérmicas' : 'cor das linhas = temperatura,'} de 5 em 5 °C`,
+      bars: [{ colors: TEMP_LEGEND, ends: ['−20 °C', '0', '20', '40 °C'] }], note: gfs || undefined });
   }
   if (ctx.nuvens) {
     B.push(cloudMode === 'modelo'

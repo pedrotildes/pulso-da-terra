@@ -15,8 +15,8 @@ function decode(b64, Type) {
  * Os arrays são linha a linha (norte → sul).
  */
 export class MeteoGrid {
-  constructor({ nx, ny, lon0, lat0, dx, dy, u, v, p, r, c = null, meta = {} }) {
-    Object.assign(this, { nx, ny, lon0, lat0, dx, dy, u, v, p, r, c, meta });
+  constructor({ nx, ny, lon0, lat0, dx, dy, u, v, p, r, c = null, t = null, meta = {} }) {
+    Object.assign(this, { nx, ny, lon0, lat0, dx, dy, u, v, p, r, c, t, meta });
   }
 
   /** Interpolação bilinear de um array no ponto (lat, lon), com a longitude a dar a volta. */
@@ -38,6 +38,8 @@ export class MeteoGrid {
 
   pressure(lat, lon) { return this.p ? this.sample(this.p, lat, lon) : NaN; }
   rain(lat, lon) { return this.r ? this.sample(this.r, lat, lon) : NaN; }
+  /** Temperatura do ar a 2 m, em °C. */
+  temp(lat, lon) { return this.t ? this.sample(this.t, lat, lon) : NaN; }
   /** Nebulosidade total, em % (0–100). */
   cloud(lat, lon) { return this.c ? this.sample(this.c, lat, lon) : NaN; }
 }
@@ -52,7 +54,8 @@ export function gridFromGFS(json) {
   if (json.p) { const pi = decode(json.p, Int16Array); p = new Float32Array(n); for (let k = 0; k < n; k++) p[k] = (pi[k] + 10000) / 10; }
   if (json.r) { const ri = decode(json.r, Uint8Array); r = new Float32Array(n); for (let k = 0; k < n; k++) r[k] = (2 ** (ri[k] / 25) - 1) / 10; }
   const c = json.c ? Float32Array.from(decode(json.c, Uint8Array)) : null;
-  return new MeteoGrid({ nx: json.nx, ny: json.ny, lon0: json.lon0, lat0: json.lat0, dx: json.d, dy: json.d, u, v, p, r, c,
+  const t = json.t ? Float32Array.from(decode(json.t, Uint8Array), (x) => x / 1.7 - 90) : null;
+  return new MeteoGrid({ nx: json.nx, ny: json.ny, lon0: json.lon0, lat0: json.lat0, dx: json.d, dy: json.d, u, v, p, r, c, t,
     meta: { source: json.source, run: json.run, valid: json.valid, fh: json.fh } });
 }
 

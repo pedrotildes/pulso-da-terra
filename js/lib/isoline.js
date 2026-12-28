@@ -68,7 +68,7 @@ export function fontesFor({ on = new Set(), plates = false, ctx = {}, mode = {},
   if (on.has('ar')) add('Copernicus CAMS', 'Open-Meteo (CC BY 4.0)');
   if (on.has('ondulacao')) add(waveGrid ? 'NOAA GFS-Wave' : 'Open-Meteo (CC BY 4.0)');
   if (plates) add('Bird (2003)');
-  if (ctx.pressao || ctx.vento) add(meteoCoarse ? 'Open-Meteo (CC BY 4.0)' : 'NOAA GFS');
+  if (ctx.pressao || ctx.vento || ctx.temp) add(meteoCoarse ? 'Open-Meteo (CC BY 4.0)' : 'NOAA GFS');
   if (ctx.chuva) add(mode.chuva === 'radar' ? 'RainViewer' : 'NASA GPM IMERG');
   if (ctx.sst) {
     add('NASA GHRSST MUR');
@@ -100,7 +100,7 @@ export function fontesLinha(list, sep = '; ') {
   }).join(sep);
 }
 
-const MODEL_CTX = ['vento', 'pressao'];
+const MODEL_CTX = ['vento', 'pressao', 'temp'];
 
 /**
  * A categoria da isoline:
@@ -220,10 +220,11 @@ export function descreverDados(x) {
   if (ctx.chuva) P.push(mode.chuva === 'radar' ? 'Radar de chuva' : 'Chuva por satélite');
   if (ctx.sst) P.push(mode.sst === 'anom' ? 'Anomalia da temperatura do mar' : 'Temperatura do mar');
   if (ctx.fundo) P.push('Profundidade do fundo do mar');
+  if (ctx.temp) P.push('Temperatura do ar');
   if (ctx.nuvens) P.push(x.forecast ? 'Nebulosidade prevista' : 'Nuvens por satélite');
   if (x.plates && !on.has('sismo')) P.push('Placas tectónicas');
   let s = P.slice(0, 2).join(' · ');
-  const t = ctx.pressao || ctx.vento || (ctx.nuvens && x.forecast) ? x.meteoValid : on.has('ondulacao') && x.waveGrid ? x.waveValid : null;
+  const t = ctx.pressao || ctx.vento || ctx.temp || (ctx.nuvens && x.forecast) ? x.meteoValid : on.has('ondulacao') && x.waveGrid ? x.waveValid : null;
   if (t && !on.has('sismo')) s += ` · NOAA, ${fmtCurto(t)}`;
   return s;
 }
@@ -255,7 +256,7 @@ export function semInstrucoes(t) {
 const TAGS = {
   sismo: ['#sismos'], vulcao: ['#vulcões'], tempestade: ['#ciclones'], incendio: ['#incêndios'], cheia: ['#cheias'],
   seca: ['#seca'], calor: ['#temperatura'], ar: ['#qualidadedoar'], ondulacao: ['#ondulação', '#mar'],
-  vento: ['#vento'], pressao: ['#meteorologia'], chuva: ['#chuva'], sst: ['#oceano'], plates: ['#placastectónicas'], fundo: ['#oceano'], nuvens: ['#nuvens'],
+  vento: ['#vento'], pressao: ['#meteorologia'], chuva: ['#chuva'], sst: ['#oceano'], plates: ['#placastectónicas'], fundo: ['#oceano'], nuvens: ['#nuvens'], temp: ['#temperatura'],
 };
 
 const LAYER_ALT = {
@@ -272,6 +273,7 @@ const LAYER_ALT = {
   cheia: 'as cheias em curso', seca: 'as secas em curso', calor: 'a temperatura face ao normal', ar: 'a qualidade do ar nas cidades',
   plates: 'as fronteiras das placas tectónicas',
   fundo: 'a profundidade do fundo do mar (azul mais escuro, mais fundo), com o relevo submarino sombreado',
+  temp: 'a temperatura do ar a 2 m (azul, frio; verde e amarelo, ameno; laranja e vermelho, quente), com isotérmicas de 5 em 5 °C',
   nuvens: 'as nuvens vistas por satélite em infravermelho (mais brancas, mais altas e frias)',
   nuvensModelo: 'a nebulosidade prevista pelo modelo (mais branco, céu mais coberto)',
 };
@@ -296,6 +298,7 @@ function textoMapa(x) {
       ? `🌧️ A chuva da última hora vista pelos radares meteorológicos${quando(x.rainTime)}.`
       : `🌧️ A chuva vista do espaço pelos satélites da missão GPM da NASA${quando(x.rainTime)}.`);
   }
+  if (x.ctx.temp) L.push(`🌤️ A temperatura do ar a 2 metros do chão prevista pelo modelo GFS da NOAA${para(x.meteoValid)}. As isotérmicas unem os pontos com a mesma temperatura, de 5 em 5 °C.`);
   if (x.ctx.nuvens) {
     L.push(x.forecast
       ? `☁️ A nebulosidade prevista pelo modelo GFS da NOAA${para(x.meteoValid)}: quanto mais branco, mais coberto o céu.`

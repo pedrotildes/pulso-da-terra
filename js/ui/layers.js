@@ -6,6 +6,8 @@ import { feltRadiiKm } from '../lib/impact.js';
 import { windColorExpr } from './windcolors.js';
 import { fieldTiles } from './windfield.js';
 import { cloudFieldTiles } from './clouds.js';
+import { tempFieldTiles, tempColorExpr } from './tempfield.js';
+import { FIELD_TILE } from './fieldtiles.js';
 import { waveFieldTiles, waveColorExpr } from './wavefield.js';
 
 const EMPTY = { type: 'FeatureCollection', features: [] };
@@ -47,6 +49,7 @@ export const CONTEXT_LAYERS = {
   chuva: { sat: [], radar: [] }, // animações próprias (radar.js); 'rain-sat' (média diária) só como recurso
   sst: { temp: ['sst-raster', 'sst-iso', 'sst-iso-label'], anom: ['sst-anom'] },
   fundo: { _: ['fundo-raster'] },
+  temp: { _: ['temp-iso', 'temp-iso-label'] }, // 'temp-field' é a mancha de cor (setTempFill)
   nuvens: { _: [] }, // satélite: animação própria; previsão: 'cloud-field' (main.js escolhe conforme a linha do tempo)
 };
 
@@ -97,15 +100,16 @@ const z = (lo, hi) => ['interpolate', ['exponential', 1.5], ['zoom'], 1, lo, 7, 
 export function setupLayers(map, { plates, volcanoesGJ }) {
   addImages(map);
   const src = (id, data = EMPTY) => map.addSource(id, { type: 'geojson', data });
-  ['sismo', 'vulcao', 'storm-track', 'storm-pts', 'incendio', 'cheia', 'seca', 'calor', 'ar', 'ondulacao', 'sel', 'rings', 'area', 'near', 'hist', 'isobars', 'pcenters', 'wind', 'sst-iso', 'stream', 'wavelines'].forEach((s) => src(`src-${s}`));
+  ['sismo', 'vulcao', 'storm-track', 'storm-pts', 'incendio', 'cheia', 'seca', 'calor', 'ar', 'ondulacao', 'sel', 'rings', 'area', 'near', 'hist', 'isobars', 'pcenters', 'wind', 'sst-iso', 'stream', 'wavelines', 'temp-iso'].forEach((s) => src(`src-${s}`));
   src('src-holo', volcanoesGJ);
   src('src-plates', plates.lines);
   const dayA = new Date(Date.now() - 86400e3).toISOString().slice(0, 10);
   const dayB = new Date().toISOString().slice(0, 10);
   map.addSource('fires-d0', { type: 'raster', tiles: [URLS.firesWms(dayA)], tileSize: 256, maxzoom: 9, attribution: 'Focos de incêndio: NASA FIRMS / VIIRS NOAA-20' });
-  map.addSource('wind-field', { type: 'raster', tiles: [fieldTiles()], tileSize: 256, maxzoom: 7 });
-  map.addSource('cloud-field', { type: 'raster', tiles: [cloudFieldTiles()], tileSize: 256, maxzoom: 6 });
-  map.addSource('wave-field', { type: 'raster', tiles: [waveFieldTiles()], tileSize: 256, maxzoom: 7 });
+  map.addSource('wind-field', { type: 'raster', tiles: [fieldTiles()], tileSize: FIELD_TILE, maxzoom: 7 });
+  map.addSource('temp-field', { type: 'raster', tiles: [tempFieldTiles()], tileSize: FIELD_TILE, maxzoom: 6 });
+  map.addSource('cloud-field', { type: 'raster', tiles: [cloudFieldTiles()], tileSize: FIELD_TILE, maxzoom: 6 });
+  map.addSource('wave-field', { type: 'raster', tiles: [waveFieldTiles()], tileSize: FIELD_TILE, maxzoom: 7 });
   map.addSource('sst-anom', { type: 'raster', tiles: [URLS.sstAnom], tileSize: 256, maxzoom: 6, attribution: 'Anomalia da temperatura do mar: NASA GHRSST MUR25 (GIBS)' });
   map.addSource('rain-sat', { type: 'raster', tiles: [URLS.imerg.replace('https://', 'chuvasat://')], tileSize: 256, maxzoom: 6, attribution: 'Chuva por satélite: NASA GPM IMERG (GIBS)' });
   map.addSource('sst', { type: 'raster', tiles: [URLS.sst], tileSize: 256, maxzoom: 7, attribution: 'Temperatura do mar: NASA GHRSST MUR (GIBS)' });
@@ -117,6 +121,9 @@ export function setupLayers(map, { plates, volcanoesGJ }) {
 
   // Temperatura da superfície do mar (imagem de satélite)
   add({ id: 'fundo-raster', type: 'raster', source: 'fundo', layout: { visibility: 'none' }, paint: { 'raster-opacity': 1, 'raster-fade-duration': 0 } });
+  // Temperatura do ar (terra e mar); a temperatura do mar, se estiver ligada, fica por cima, só no mar
+  add({ id: 'temp-field', type: 'raster', source: 'temp-field', layout: { visibility: 'none' },
+    paint: { 'raster-opacity': 1, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } });
   add({ id: 'sst-raster', type: 'raster', source: 'sst', layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.8, 'raster-fade-duration': 0 } });
   add({ id: 'sst-anom', type: 'raster', source: 'sst-anom', layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.85, 'raster-fade-duration': 0 } });
   // Calor e frio (campo de anomalias)
@@ -167,6 +174,11 @@ export function setupLayers(map, { plates, volcanoesGJ }) {
   add({ id: 'sst-iso-label', type: 'symbol', source: 'src-sst-iso', layout: {
     visibility: 'none', 'symbol-placement': 'line', 'symbol-spacing': 320, 'text-field': '26,5 °C', 'text-font': ['Noto Sans Bold'], 'text-size': 12,
   }, paint: { 'text-color': '#ffe4ea', 'text-halo-color': '#3b0012', 'text-halo-width': 1.6 } });
+  add({ id: 'temp-iso', type: 'line', source: 'src-temp-iso', layout: { visibility: 'none', 'line-join': 'round', 'line-cap': 'round' },
+    paint: { 'line-color': tempColorExpr(), 'line-width': ['case', ['==', ['get', 't'], 0], 2.2, 1.2], 'line-opacity': 0.95 } });
+  add({ id: 'temp-iso-label', type: 'symbol', source: 'src-temp-iso', layout: {
+    visibility: 'none', 'symbol-placement': 'line', 'symbol-spacing': 260, 'text-field': ['concat', ['to-string', ['get', 't']], '°'], 'text-font': ['Noto Sans Bold'], 'text-size': 11,
+  }, paint: { 'text-color': '#f8fafc', 'text-halo-color': '#0b1220', 'text-halo-width': 1.5 } });
   add({ id: 'isobars', type: 'line', source: 'src-isobars', layout: { visibility: 'none', 'line-join': 'round', 'line-cap': 'round' },
     paint: { 'line-color': 'rgba(235,242,255,0.72)', 'line-width': ['case', ['get', 'major'], 1.7, 0.8] } });
   add({ id: 'isobars-label', type: 'symbol', source: 'src-isobars', filter: ['==', ['%', ['get', 'hpa'], 8], 0], layout: {
@@ -427,6 +439,22 @@ export function setContextVisible(map, name, on, mode = '_') {
 
 export function setStreamlines(map, fcLines) {
   map.getSource('src-stream').setData(fcLines);
+}
+
+/** Isotérmicas e mosaicos da temperatura do ar para a grelha atual. */
+export function setTemperature(map, isotherms) {
+  map.getSource('src-temp-iso').setData(isotherms);
+  map.getSource('temp-field')?.setTiles([tempFieldTiles()]);
+}
+
+let tempFillShown = null;
+/** Temperatura em mancha de cor com isotérmicas brancas (por omissão), ou só isotérmicas coloridas. */
+export function setTempFill(map, on, fill) {
+  const key = `${on}|${fill}`;
+  if (key === tempFillShown) return;
+  tempFillShown = key;
+  map.setLayoutProperty('temp-field', 'visibility', on && fill ? 'visible' : 'none');
+  map.setPaintProperty('temp-iso', 'line-color', fill ? 'rgba(255,255,255,0.7)' : tempColorExpr());
 }
 
 export function refreshCloudField(map) {

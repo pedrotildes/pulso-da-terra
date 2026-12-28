@@ -4,6 +4,8 @@
 //   As nuvens muito baixas e o nevoeiro têm quase a temperatura do chão e veem-se mal.
 // - previsão: a nebulosidade total do modelo GFS da NOAA (0–100 %), no modo «Previsão» da linha do tempo.
 
+import { FIELD_PX, registerFieldProtocol } from './fieldtiles.js';
+
 // Mosaicos de 512 px: 4 vezes menos pedidos (o browser só abre 6 ligações de cada vez a este servidor).
 const EUM_WMS = (iso, size = 512, bbox = '{bbox-epsg-3857}') =>
   'https://view.eumetsat.int/geoserver/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=mumi:worldcloudmap_ir108&STYLES=' +
@@ -57,7 +59,6 @@ export async function cloudFrames(n = 6, now = Date.now()) {
 }
 
 // ── Nebulosidade prevista (GFS): mosaicos gerados na app a partir da grelha ──
-const SIZE = 64;
 let grid = null;
 let smooth = null;
 let version = 0;
@@ -98,7 +99,7 @@ export function coverAlpha(pct) {
 }
 
 /** `g` tem cloud(lat, lon); na app usa-se a nebulosidade suavizada da grelha atual. */
-export function cloudFieldPixels(g, z, x, y, size = SIZE) {
+export function cloudFieldPixels(g, z, x, y, size = FIELD_PX) {
   const px = new Uint8ClampedArray(size * size * 4);
   const n = 2 ** z;
   for (let j = 0; j < size; j++) {
@@ -133,14 +134,6 @@ export function registerCloudProtocols() {
     ctx.putImageData(img, 0, 0);
     return { data: await (await toBlob(c)).arrayBuffer() };
   });
-  maplibregl.addProtocol('nuvemcor', async (params) => {
-    const m = params.url.match(/^nuvemcor:\/\/\d+\/(\d+)\/(\d+)\/(\d+)/);
-    const c = canvas(SIZE, SIZE);
-    if (grid?.c && smooth && m) {
-      const [, z, x, y] = m.map(Number);
-      const g = { cloud: (lat, lon) => grid.sample(smooth, lat, lon) };
-      c.getContext('2d').putImageData(new ImageData(cloudFieldPixels(g, z, x, y), SIZE, SIZE), 0, 0);
-    }
-    return { data: await (await toBlob(c)).arrayBuffer() };
-  });
+  registerFieldProtocol('nuvemcor', (z, x, y) => (grid?.c && smooth
+    ? cloudFieldPixels({ cloud: (lat, lon) => grid.sample(smooth, lat, lon) }, z, x, y) : null));
 }

@@ -90,6 +90,10 @@
     <button class="layer ctx" id="toggle-nuvens" type="button" aria-pressed="false" title="EUMETSAT (satélite, de 3 em 3 h) · NOAA GFS (previsão)">
       <span class="ico">☁️</span><span class="name">Nuvens</span>
     </button>
+    <button class="layer ctx" id="toggle-temp" type="button" aria-pressed="false" title="NOAA GFS (domínio público): temperatura a 2 m, em terra e no mar">
+      <span class="ico">🌤️</span><span class="name">Temperatura do ar</span>
+    </button>
+    <label class="ctx-opt" id="opt-temp" hidden title="Desligada, a temperatura fica só na cor das isotérmicas"><input type="checkbox" id="temp-mancha"> Mancha de cor</label>
     <button class="layer ctx" id="toggle-sst" type="button" aria-pressed="false" title="NASA GHRSST MUR · Open-Meteo Marine">
       <span class="ico">🐠</span><span class="name">Temperatura do mar</span>
     </button>
@@ -129,7 +133,7 @@
       <button type="button" data-range="24h">24 h</button>
       <button type="button" data-range="7d" class="on">7 dias</button>
       <button type="button" data-range="30d">30 dias</button>
-      <button type="button" data-range="prev" hidden title="Previsão da NOAA para os próximos 3 dias: pressão, vento e ondas">Previsão</button>
+      <button type="button" data-range="prev" hidden title="Previsão da NOAA para os próximos 3 dias: pressão, vento, ondas, nuvens e temperatura">Previsão</button>
     </div>
     <button type="button" id="tl-play" class="tl-play" aria-label="Reproduzir">▶</button>
     <div class="tl-track">

@@ -10,17 +10,18 @@ export function readHash(hash = location.hash) {
     historia: q.get('historia'),
     passo: q.has('passo') ? Math.max(0, (parseInt(q.get('passo'), 10) || 1) - 1) : 0,
     m: m && m.length === 3 && m.every(Number.isFinite) ? { lon: m[0], lat: m[1], zoom: m[2] } : null,
-    l: list('l'),
+    l: q.has('l') ? (list('l') ?? []) : null, // `l=` vazio: nenhum fenómeno ligado
     c: list('c'),
     p: q.get('p') === '1',
     t: ['24h', '7d', '30d'].includes(q.get('t')) ? q.get('t') : null,
     vm: q.get('vm') === '1', // vento com mancha de cor
     om: q.get('om') === '1', // ondas com mancha de cor
+    ti: q.get('ti') === '1', // temperatura do ar só com isotérmicas
   };
 }
 
 /** Constrói o #... a partir do estado atual. */
-export function buildHash({ story, step, eventId, center, zoom, layers, ctx, plates, range, windFill, waveFill }) {
+export function buildHash({ story, step, eventId, center, zoom, layers, ctx, plates, range, windFill, waveFill, tempLines }) {
   const q = new URLSearchParams();
   if (story) {
     q.set('historia', story);
@@ -34,6 +35,7 @@ export function buildHash({ story, step, eventId, center, zoom, layers, ctx, pla
     if (range && range !== '7d') q.set('t', range);
     if (windFill) q.set('vm', '1');
     if (waveFill) q.set('om', '1');
+    if (tempLines) q.set('ti', '1');
   }
   return `#${q.toString().replace(/%2C/g, ',').replace(/%3A/g, ':')}`;
 }

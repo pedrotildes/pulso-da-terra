@@ -4,7 +4,7 @@ import { loadQuakes, loadQuakeHistory, summarizeHistory } from './data/usgs.js';
 import { loadEonet } from './data/eonet.js';
 import { loadGdacs } from './data/gdacs.js';
 import { loadWaves, loadAir, loadHeat, loadPointNow, nearestCity, loadPressure, oceanName } from './data/openmeteo.js';
-import { buildPressure, buildPressureFromGrid, buildIsotherm, pressurePoints, PRESSURE_GRID } from './lib/isolines.js';
+import { buildPressure, buildPressureFromGrid, buildIsotherm, buildIsotherms, pressurePoints, PRESSURE_GRID } from './lib/isolines.js';
 import { loadGFS, gridFromSamples } from './data/gfs.js';
 import { windArrows } from './lib/windarrows.js';
 import { streamlines } from './lib/streamlines.js';
@@ -22,7 +22,7 @@ import { haversineKm } from './lib/geo.js';
 import { createMap, startSpin } from './ui/map.js';
 import {
   setupLayers, setVisible, setPlatesVisible, setCategoryData, setFireDays, setSelection, setFeltRings, setArea,
-  setNearCircle, StormMarkers, PulseMarkers, INTERACTIVE, onNearSide, setHistory, setContextVisible, setPressureData, setIsotherm, setWindArrows, setStreamlines, refreshWindField, refreshCloudField, setWindFill, setWaveFill, setWaveLines, refreshWaveField,
+  setNearCircle, StormMarkers, PulseMarkers, INTERACTIVE, onNearSide, setHistory, setContextVisible, setPressureData, setIsotherm, setWindArrows, setStreamlines, refreshWindField, refreshCloudField, setTemperature, setTempFill, setWindFill, setWaveFill, setWaveLines, refreshWaveField,
 } from './ui/layers.js';
 import { renderSidebar, updateSidebar } from './ui/sidebar.js';
 import { renderEventPanel, nowHTML, renderNearPanel, historyHTML } from './ui/panel.js';
@@ -38,6 +38,7 @@ import { buildToday, todayHTML, todayText, todayPNG } from './ui/today.js';
 import { getItem, setItem } from './lib/store.js';
 import { registerWindFieldProtocol, setFieldGrid } from './ui/windfield.js';
 import { registerCloudProtocols, cloudFrames, setCloudGrid } from './ui/clouds.js';
+import { registerTempFieldProtocol, setTempGrid } from './ui/tempfield.js';
 
 const $ = (id) => document.getElementById(id);
 const NEAR_KM = 300;
@@ -52,10 +53,11 @@ const state = {
   cursor: Date.now(),
   selected: null,
   ringsOn: true,
-  ctx: { pressao: false, vento: false, chuva: false, nuvens: false, sst: false, fundo: false },
+  ctx: { pressao: false, vento: false, chuva: false, nuvens: false, temp: false, sst: false, fundo: false },
   cloudTime: null,
   ctxMode: { vento: 'linhas', chuva: 'sat', sst: 'temp' },
   meteo: null,
+  tempFill: getItem('pulso-temp-mancha') !== '0', // temperatura do ar em mancha de cor (desligada: só isotérmicas coloridas)
   windFill: getItem('pulso-vento-mancha') === '1', // força do vento em mancha de cor (em vez da cor das linhas)
   waveFill: getItem('pulso-ondas-mancha') === '1', // altura das ondas em mancha de cor (em vez da cor do tracejado)
   waves: null, // grelha de ondas da NOAA (GFS-Wave)
@@ -140,13 +142,14 @@ function ensureLoaded(cat) {
 const ctxLoaded = new Map();
 // Campo meteorológico (vento, pressão, chuva): NOAA GFS 1°; se não houver ficheiro, grelha grosseira da Open-Meteo.
 let meteoPromise = null;
+let meteoSamples = null; // só com a grelha grosseira da Open-Meteo
 function ensureMeteo() {
   meteoPromise ??= (async () => {
     const gfs = await loadGFS();
     if (gfs) return { grid: gfs, samples: null };
     const samples = await loadPressure(pressurePoints());
     return { grid: gridFromSamples(samples, PRESSURE_GRID), samples };
-  })().then((m) => { state.meteo = m.grid; return m; }).catch((e) => { meteoPromise = null; throw e; });
+  })().then((m) => { state.meteo = m.grid; meteoSamples = m.samples; return m; }).catch((e) => { meteoPromise = null; throw e; });
   return meteoPromise;
 }
 
@@ -208,14 +211,19 @@ const ctxLoaders = {
     await ensureMeteo().catch(() => null); // a chuva do modelo só serve para as explicações
   },
   async pressao() {
-    const { grid, samples } = await ensureMeteo();
-    drawPressure(grid, samples);
+    await ensureMeteo();
+    syncMeteoLayers();
+  },
+  async temp() {
+    const { grid } = await ensureMeteo();
+    if (!grid.t) throw new Error('Temperatura do ar indisponível de momento');
+    syncMeteoLayers();
   },
   async fundo() {}, // só mosaicos (EMODnet): nada para carregar
   async nuvens() {
     // o satélite é uma animação (cloudSat); a grelha do GFS serve a nebulosidade no modo «Previsão»
-    const m = await ensureMeteo().catch(() => null);
-    if (m?.grid) { setCloudGrid(state.meteo ?? m.grid); refreshCloudField(map); }
+    await ensureMeteo().catch(() => null);
+    syncMeteoLayers();
   },
   async sst() {
     const marine = await loadWaves(state.static.grid.ocean); // temperatura do mar nos pontos da Open-Meteo
@@ -237,6 +245,24 @@ function drawPressure(grid, samples = null) {
     setPressureData(map, built, centers);
 }
 
+/**
+ * Desenha as camadas do GFS com a grelha que está a ser mostrada (a hora atual ou uma hora da previsão).
+ * Cada camada guarda a grelha com que foi desenhada: se for ligada depois de a hora mudar, é redesenhada.
+ */
+const drawnGrid = {};
+function syncMeteoLayers() {
+  const g = state.meteo;
+  if (!g) return;
+  const draw = {
+    pressao: () => drawPressure(g, g.meta.coarse ? meteoSamples : null),
+    temp: () => { if (g.t) { setTempGrid(g); setTemperature(map, buildIsotherms(g)); } },
+    nuvens: () => { setCloudGrid(g); refreshCloudField(map); },
+  };
+  for (const [k, fn] of Object.entries(draw)) {
+    if (state.ctx[k] && drawnGrid[k] !== g) { drawnGrid[k] = g; fn(); }
+  }
+}
+
 // ───────────── Previsão animada (NOAA GFS e GFS-Wave, de 6 em 6 h até +72 h) ─────────────
 const FORECAST_URL = './data/meteo/previsao/';
 const fc = { index: null, cache: { gfs: new Map(), ondas: new Map() }, req: 0, shown: 0, avisado: false };
@@ -252,7 +278,7 @@ async function loadForecastIndex() {
   } catch { /* sem previsão: fica só a hora atual */ }
 }
 
-const forecastMeteo = () => (state.ctx.pressao || state.ctx.vento || state.ctx.nuvens) && !state.meteo?.meta?.coarse;
+const forecastMeteo = () => (state.ctx.pressao || state.ctx.vento || state.ctx.nuvens || state.ctx.temp) && !state.meteo?.meta?.coarse;
 const forecastWaves = () => state.on.has('ondulacao') && !!state.wavesNow;
 
 function frameData(kind, i) {
@@ -264,14 +290,12 @@ function frameData(kind, i) {
 
 function applyMeteoGrid(grid) {
   state.meteo = grid;
-  setCloudGrid(grid);
-  if (state.ctx.nuvens) refreshCloudField(map);
   setFieldGrid(grid);
   refreshWindField(map);
   particles?.setGrid(grid);
   windKey = '';
   updateWindArrows();
-  if (state.ctx.pressao) drawPressure(grid);
+  syncMeteoLayers();
 }
 
 function applyWaveGrid(g) {
@@ -318,7 +342,7 @@ function afterForecastLayer() {
 function toggleContext(name) {
   touched = true;
   const p = setContext(name, !state.ctx[name]);
-  if (state.ctx[name] && ['pressao', 'vento'].includes(name)) p.then(() => afterForecastLayer());
+  if (state.ctx[name] && ['pressao', 'vento', 'temp'].includes(name)) p.then(() => afterForecastLayer());
   // as nuvens não mudam a linha do tempo (o satélite é «agora»); se já estiver na previsão, mostram a hora prevista
   if (state.ctx[name] && name === 'nuvens' && timeline.mode === 'forecast') p.then(() => showForecastFrame(timeline.frame));
   return p;
@@ -358,6 +382,7 @@ function currentHash() {
       plates: state.plates && !state.platesAuto,
       range: timeline.range,
       windFill: state.ctx.vento && state.windFill,
+      tempLines: state.ctx.temp && !state.tempFill,
       waveFill: state.on.has('ondulacao') && state.waveFill,
   });
 }
@@ -423,6 +448,7 @@ async function applyInitialHash() {
   if (h.p) state.plates = true;
   if (h.t) timeline.setRange(h.t);
   if (h.vm) state.windFill = true;
+  if (h.ti) state.tempFill = false;
   if (h.om) state.waveFill = true;
   for (const item of h.c ?? []) {
     const [c, mode] = item.split(':');
@@ -572,7 +598,7 @@ function legendOpts() {
     on: state.on, plates: state.plates, ctx: state.ctx, mode: state.ctxMode, meteo: state.meteo?.meta,
     rainTime: state.rainTime, rainDaily: state.rainSatDaily, windFill: state.windFill,
     cloudMode: timeline.mode === 'forecast' ? 'modelo' : 'sat', cloudTime: state.cloudTime,
-    waveFill: state.waveFill, waveGrid: !!state.waves,
+    waveFill: state.waveFill, waveGrid: !!state.waves, tempFill: state.tempFill,
   };
 }
 
@@ -644,6 +670,10 @@ function render() {
   particles?.setColored(!state.windFill);
   $('opt-vento').hidden = !state.ctx.vento || state.ctxMode.vento === 'setas';
   $('vento-mancha').checked = state.windFill;
+  syncMeteoLayers();
+  setTempFill(map, state.ctx.temp, state.tempFill);
+  $('opt-temp').hidden = !state.ctx.temp;
+  $('temp-mancha').checked = state.tempFill;
   // altura das ondas: cor do tracejado (por omissão) ou mancha de cor (opção); só com a grelha da NOAA
   const waveGridOn = state.on.has('ondulacao') && !!state.waves;
   setWaveFill(map, waveGridOn && state.waveFill);
@@ -876,6 +906,7 @@ async function boot() {
   registerRainProtocols();
   registerWindFieldProtocol();
   registerCloudProtocols();
+  registerTempFieldProtocol();
   registerWaveFieldProtocol();
   loader('A preparar o globo e as placas tectónicas…');
   try {
@@ -985,6 +1016,13 @@ async function boot() {
     render();
     syncHash();
   });
+  $('temp-mancha').addEventListener('change', (e) => {
+    touched = true;
+    state.tempFill = e.target.checked;
+    setItem('pulso-temp-mancha', state.tempFill ? '1' : '0');
+    render();
+    syncHash();
+  });
   $('vento-mancha').addEventListener('change', (e) => {
     touched = true;
     state.windFill = e.target.checked;
@@ -1053,11 +1091,12 @@ async function boot() {
           chuva: state.ctxMode.chuva === 'radar' ? ['Chuva agora', 'Radar de precipitação · RainViewer'] : ['A chuva vista do espaço', 'Satélites GPM · NASA'],
           pressao: ['Anticiclones e depressões', 'Pressão ao nível do mar · modelo GFS da NOAA'],
           sst: state.ctxMode.sst === 'anom' ? ['O mar mais quente (e mais frio) do que o normal', 'Anomalia da temperatura do mar · NASA'] : ['A temperatura do mar', 'Satélites · NASA GHRSST'],
+          temp: [prev ? 'A temperatura prevista' : 'A temperatura do ar agora', 'Temperatura a 2 m · modelo GFS da NOAA'],
           fundo: ['O fundo do mar', 'Profundidade e relevo submarino · EMODnet Bathymetry'],
           nuvens: prev ? ['As nuvens previstas', 'Nebulosidade · modelo GFS da NOAA'] : ['As nuvens vistas do espaço', 'Satélites geoestacionários · EUMETSAT'],
         };
         const [title, sub] = T[ctxOn[0]];
-        const quando = ['vento', 'pressao', 'nuvens'].includes(ctxOn[0]) && prev ? prev : new Date().toLocaleDateString('pt-PT', { day: 'numeric', month: 'long' });
+        const quando = ['vento', 'pressao', 'nuvens', 'temp'].includes(ctxOn[0]) && prev ? prev : new Date().toLocaleDateString('pt-PT', { day: 'numeric', month: 'long' });
         return { title, sub: `${sub} · ${quando}` };
       }
       const names = [...state.on].map((c) => CATS[c].nome.toLowerCase());
@@ -1068,6 +1107,9 @@ async function boot() {
       .concat(state.ctx.pressao ? [{ icon: '〽️', nome: 'Pressão', color: '#93c5fd' }] : [])
       .concat(state.ctx.vento ? [{ icon: '🌬️', nome: 'Vento', color: '#8be9fd' }] : [])
       .concat(state.ctx.chuva ? [{ icon: '🌧️', nome: state.ctxMode.chuva === 'radar' ? 'Radar de chuva' : 'Chuva (satélite)', color: '#60a5fa' }] : [])
+      .concat(state.ctx.nuvens ? [{ icon: '☁️', nome: 'Nuvens', color: '#e2e8f0' }] : [])
+      .concat(state.ctx.temp ? [{ icon: '🌤️', nome: 'Temperatura do ar', color: '#fde047' }] : [])
+      .concat(state.ctx.fundo ? [{ icon: '⚓', nome: 'Fundo do mar', color: '#90bef4' }] : [])
       .concat(state.ctx.sst ? [{ icon: '🐠', nome: state.ctxMode.sst === 'anom' ? 'Anomalia da temp. do mar' : 'Temperatura do mar', color: '#ff2e63' }] : []),
     getCanvases: () => (particles?.on ? [particles.canvas] : []),
     getFigureLegend: () => figureBlocks(legendBlocks(legendOpts())),

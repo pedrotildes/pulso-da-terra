@@ -35,11 +35,14 @@ test('links: o hash volta a dar o mesmo estado', () => {
   assert.equal(r.t, '30d');
   assert.equal(readHash(buildHash({ center: { lng: 0, lat: 0 }, zoom: 2, layers: [], ctx: ['vento'], windFill: true })).vm, true);
   assert.equal(r.vm, false);
+  assert.equal(readHash(buildHash({ center: { lng: 0, lat: 0 }, zoom: 2, layers: [], ctx: ['temp'], tempLines: true })).ti, true);
   assert.equal(readHash(buildHash({ center: { lng: 0, lat: 0 }, zoom: 2, layers: ['ondulacao'], ctx: [], waveFill: true })).om, true);
   const s = readHash(buildHash({ story: 'acores', step: 2 }));
   assert.equal(s.historia, 'acores');
   assert.equal(s.passo, 2);
   assert.equal(readHash('#m=lixo').m, null);
+  assert.deepEqual(readHash('#l=&c=temp').l, []); // só a temperatura, sem fenómenos
+  assert.equal(readHash('#c=temp').l, null);
 });
 
 test('Hoje no planeta: conta só as últimas 24 h e escolhe o sismo mais forte', () => {

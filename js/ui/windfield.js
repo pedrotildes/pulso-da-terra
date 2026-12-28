@@ -2,6 +2,7 @@
 // Campo de cores da velocidade do vento (como o fundo do Windy): mosaicos gerados no próprio browser
 // a partir da grelha do GFS, através do protocolo ventocor://versão/{z}/{x}/{y}.
 import { rampColor } from './raincolors.js';
+import { FIELD_PX, registerFieldProtocol } from './fieldtiles.js';
 
 // [km/h, [r, g, b, opacidade]] — calmo quase transparente, tempestuoso bem marcado
 export const WIND_RAMP = [
@@ -15,10 +16,9 @@ export const WIND_RAMP = [
   [110, [217, 70, 239, 0.66]],
 ];
 
-const SIZE = 64; // resolução de cálculo por mosaico (o GFS tem 1°; o MapLibre suaviza ao ampliar)
 
 /** Pixels RGBA de um mosaico (z, x, y) em Web Mercator. */
-export function windFieldPixels(grid, z, x, y, size = SIZE) {
+export function windFieldPixels(grid, z, x, y, size = FIELD_PX) {
   const px = new Uint8ClampedArray(size * size * 4);
   const n = 2 ** z;
   for (let j = 0; j < size; j++) {
@@ -44,17 +44,6 @@ export function setFieldGrid(g) {
 }
 export const fieldTiles = () => `ventocor://${version}/{z}/{x}/{y}`;
 
-const canvas = (w, h) => (typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h }));
-const toBlob = (c) => (c.convertToBlob ? c.convertToBlob({ type: 'image/png' }) : new Promise((res) => c.toBlob(res, 'image/png')));
-
 export function registerWindFieldProtocol() {
-  maplibregl.addProtocol('ventocor', async (params) => {
-    const m = params.url.match(/^ventocor:\/\/\d+\/(\d+)\/(\d+)\/(\d+)/);
-    const c = canvas(SIZE, SIZE);
-    if (grid && m) {
-      const [, z, x, y] = m.map(Number);
-      c.getContext('2d').putImageData(new ImageData(windFieldPixels(grid, z, x, y), SIZE, SIZE), 0, 0);
-    }
-    return { data: await (await toBlob(c)).arrayBuffer() };
-  });
+  registerFieldProtocol('ventocor', (z, x, y) => (grid ? windFieldPixels(grid, z, x, y) : null));
 }
