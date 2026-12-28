@@ -15,7 +15,7 @@ const fmtShort = (t) => new Date(t).toLocaleString('pt-PT', { day: 'numeric', mo
  * Cada bloco: { title, text?, time?, keys?: [cor, letra, rótulo][], bars?: {colors, ends}[], swatches?: [cor, rótulo][],
  *   note?: também nas imagens, tip?: só no ecrã (instruções de toque), figOnly?: só nas imagens, simple?: sem escala de cores }
  */
-export function legendBlocks({ on, plates, ctx = {}, mode = {}, rainTime = null, rainDaily = false, meteo = null, windFill = false, cloudMode = 'sat', cloudTime = null, waveFill = false, waveGrid = true, tempFill = true }) {
+export function legendBlocks({ on, plates, ctx = {}, mode = {}, rainTime = null, rainDaily = false, rainModel = false, meteo = null, windFill = false, cloudMode = 'sat', cloudTime = null, waveFill = false, waveGrid = true, tempFill = true }) {
   const B = [];
   const gfs = meteo && !meteo.coarse ? `NOAA GFS, ${fmtShort(meteo.valid)}` : '';
   if (ctx.pressao) {
@@ -37,7 +37,11 @@ export function legendBlocks({ on, plates, ctx = {}, mode = {}, rainTime = null,
     }
   }
   if (ctx.chuva) {
-    if (mode.chuva === 'radar') {
+    if (rainModel) {
+      B.push({ title: '🌧️ Chuva prevista', text: 'Intensidade à hora mostrada, segundo o modelo',
+        bars: [{ colors: rampColors(RAIN_RAMP), ends: ['chuva fraca', '1', '10', '60 mm/h'] }, { colors: rampColors(SNOW_RAMP), ends: ['neve fraca', 'forte'] }],
+        note: gfs || undefined, tip: 'O satélite e o radar só veem a chuva que já caiu.' });
+    } else if (mode.chuva === 'radar') {
       B.push({ title: '🌧️ Radar de chuva', text: 'Última hora, a cada 10 min', time: rainTime ? fmtUTC(rainTime) : undefined,
         bars: [{ colors: rampColors(RAIN_RAMP), ends: ['fraca', '1', '10', '60 mm/h'] }],
         tip: 'Só onde há radares — aproxima o mapa para o ver · RainViewer (não funciona em localhost)' });

@@ -25,10 +25,10 @@ python3 -m venv .venv && .venv/bin/pip install pygrib numpy
 .venv/bin/python tools/update_weather.py
 ```
 
-O programa descarrega do modelo GFS o vento a 10 m, a pressão, a chuva prevista, a nebulosidade total e a temperatura a 2 m (grelha de 1°, `data/meteo/gfs.json`)
+O programa descarrega do modelo GFS o vento a 10 m, a pressão, a nebulosidade total e a temperatura a 2 m (grelha de 1°), a chuva e a neve previstas (grelha de 0,5°), tudo em `data/meteo/gfs.json`,
 e do modelo de ondas GFS-Wave a altura, o período e a direção das ondas (grelha de 0,5°, `data/meteo/waves.json`). Sem este ficheiro a app usa uma grelha grosseira da Open-Meteo. Requer ligação à Internet (os dados vêm em direto das fontes).
 Para a previsão animada guarda também as horas seguintes da mesma corrida, de 6 em 6 horas até +72 h, em
-`data/meteo/previsao/` (cerca de 200 KB comprimidos por hora; a app só as descarrega no modo «Previsão»).
+`data/meteo/previsao/` (cerca de 300 KB comprimidos por hora; a app só as descarrega no modo «Previsão»).
 
 Para pôr online basta copiar a pasta para qualquer alojamento de sites estáticos (GitHub Pages, Netlify,
 Cloudflare Pages…). Não há chaves de API nem servidor próprio.
@@ -49,7 +49,7 @@ Cloudflare Pages…). Não há chaves de API nem servidor próprio.
 | **Nuvens** — por satélite (infravermelho do EUMETSAT, animação das últimas 15 horas; quanto mais brancas, mais altas e frias; o nevoeiro e as nuvens muito baixas veem-se mal) e, no modo «Previsão», a nebulosidade total prevista pelo GFS, que se mexe com a pressão e o vento | `js/ui/clouds.js` |
 | **Ondulação** — linhas tracejadas a mostrar para onde viajam as ondas, com a **altura na cor do tracejado** (ciano até ~2 m, anil e violeta acima, quase branco nas ondas enormes); em alternativa, a opção **«Mancha de cor»** mostra a altura em cores por baixo (fica guardada no browser e no link); tocar no mar abre o estado do mar nesse ponto | `js/data/waves.js`, `js/ui/wavefield.js` |
 | **Vento** — três modos: **linhas de corrente** regularmente espaçadas (com setas de sentido), **partículas animadas** (estilo Windy) ou setas cuja densidade se adapta ao zoom. A força do vento está na **cor das linhas e das partículas** (branco, fraco → amarelo, laranja, vermelho, magenta, forte), sem mancha de cor por baixo, para não tapar a chuva. Em alternativa, a opção **«Mancha de cor»** mostra a força numa mancha de cores por baixo, com as linhas e as partículas brancas (fica guardada no browser e no link) | `js/lib/streamlines.js`, `js/ui/windcolors.js`, `js/ui/windfield.js`, `js/ui/windparticles.js`, `js/lib/windarrows.js` |
-| **Chuva** — satélite (NASA GPM IMERG, últimas 3 h disponíveis, animado) ou radar (RainViewer, última hora, animado), ambos repintados na mesma escala de tons frios (verde → azul → violeta; neve a branco) | `js/ui/radar.js`, `js/ui/raincolors.js` |
+| **Chuva** — satélite (NASA GPM IMERG, últimas 3 h disponíveis, animado) ou radar (RainViewer, última hora, animado), ambos repintados na mesma escala de tons frios (verde → azul → violeta; neve a branco). O satélite e o radar só veem a chuva que já caiu: no modo «Previsão» a camada passa à **chuva prevista pelo GFS**, que acompanha a pressão e o vento (o radar mantém-se na hora atual) | `js/ui/radar.js`, `js/ui/raincolors.js`, `js/ui/rainfield.js` |
 | **Temperatura do mar** — imagem de satélite da NASA e a linha dos 26,5 °C (mínimo para nascer um ciclone), ou as **anomalias** face ao normal | `js/ui/layers.js` |
 | **Histórias guiadas** — 6 percursos para a aula: Anel de Fogo, Açores, ciclones, queimadas em África, o tempo em Portugal, ondas da Nazaré | `js/stories.js`, `js/ui/story.js` |
 | **Links partilháveis** — o endereço guarda a vista, as camadas, o evento aberto ou o passo da história («🔗 Copiar link») | `js/ui/share.js` |
@@ -66,7 +66,7 @@ Cloudflare Pages…). Não há chaves de API nem servidor próprio.
 | Calor e frio | Open-Meteo (previsão) × normais 1991–2020 da NASA POWER |
 | Qualidade do ar (135 cidades) | Open-Meteo / Copernicus CAMS (índice europeu EAQI) |
 | Ondulação | NOAA GFS-Wave / WaveWatch III, 0,5° (domínio público), via `tools/update_weather.py` |
-| Pressão, vento, temperatura do ar e chuva prevista | NOAA GFS 1° (domínio público), via `tools/update_weather.py` |
+| Pressão, vento, temperatura do ar e chuva prevista | NOAA GFS 1° (chuva a 0,5°; domínio público), via `tools/update_weather.py` |
 | Chuva observada | NASA GPM IMERG (GIBS) · radar RainViewer |
 | Temperatura do mar e anomalias | NASA GHRSST MUR / MUR25 (GIBS) · Open-Meteo Marine |
 | Nuvens | EUMETSAT, mosaico mundial de infravermelho dos satélites geoestacionários (View Service, de 3 em 3 h; crédito «© EUMETSAT») · na previsão, nebulosidade total do NOAA GFS |

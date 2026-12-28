@@ -54,7 +54,7 @@ export class RasterLoop {
 
   async load() {
     const frames = await this.loadFrames();
-    this.remove();
+    this.clear();
     frames.forEach((f, k) => {
       const id = `${this.prefix}-${k}`;
       this.map.addSource(id, { type: 'raster', tiles: [f.tiles], tileSize: f.tileSize ?? 256, maxzoom: this.maxzoom, attribution: k === 0 ? this.attribution : undefined });
@@ -66,10 +66,13 @@ export class RasterLoop {
   }
 
   async start() {
+    this.wanted = true;
     if (this.timer || this.starting) return;
     this.starting = true;
     try {
       if (!this.ids.length || Date.now() - this.loadedAt > this.refreshMs) await this.load();
+      if (!this.wanted) return this.setVisible(false); // desligada enquanto descarregava
+      this.setVisible(true);
       this.i = this.ids.length - 1;
       this.show(this.i);
       let pause = 0;
@@ -79,6 +82,9 @@ export class RasterLoop {
         if (this.i === this.ids.length - 1) pause = 2; // fica um pouco mais na imagem mais recente
         this.show(this.i);
       }, this.interval);
+    } catch (e) {
+      this.wanted = false; // pode voltar a ser ligada
+      throw e;
     } finally {
       this.starting = false;
     }
@@ -89,14 +95,19 @@ export class RasterLoop {
     this.onFrame?.(this.times[k], k === this.ids.length - 1);
   }
 
-  stop() {
-    clearInterval(this.timer);
-    this.timer = null;
-    this.ids.forEach((id) => this.map.getLayer(id) && this.map.setPaintProperty(id, 'raster-opacity', 0));
+  /** Escondidas, as imagens deixam mesmo de descarregar (com opacidade 0 continuavam, e atrasavam as outras camadas). */
+  setVisible(on) {
+    this.ids.forEach((id) => this.map.getLayer(id) && this.map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'));
   }
 
-  remove() {
-    this.stop();
+  stop() {
+    this.wanted = false;
+    clearInterval(this.timer);
+    this.timer = null;
+    this.setVisible(false);
+  }
+
+  clear() {
     for (const id of this.ids) {
       if (this.map.getLayer(id)) this.map.removeLayer(id);
       if (this.map.getSource(id)) this.map.removeSource(id);

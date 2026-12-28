@@ -15,8 +15,8 @@ function decode(b64, Type) {
  * Os arrays são linha a linha (norte → sul).
  */
 export class MeteoGrid {
-  constructor({ nx, ny, lon0, lat0, dx, dy, u, v, p, r, c = null, t = null, meta = {} }) {
-    Object.assign(this, { nx, ny, lon0, lat0, dx, dy, u, v, p, r, c, t, meta });
+  constructor({ nx, ny, lon0, lat0, dx, dy, u, v, p, c = null, t = null, rainGrid = null, meta = {} }) {
+    Object.assign(this, { nx, ny, lon0, lat0, dx, dy, u, v, p, c, t, rainGrid, meta });
   }
 
   /** Interpolação bilinear de um array no ponto (lat, lon), com a longitude a dar a volta. */
@@ -37,25 +37,40 @@ export class MeteoGrid {
   }
 
   pressure(lat, lon) { return this.p ? this.sample(this.p, lat, lon) : NaN; }
-  rain(lat, lon) { return this.r ? this.sample(this.r, lat, lon) : NaN; }
+  // A chuva tem grelha própria (0,5°): rainGrid = { nx, ny, lon0, lat0, dx, dy, l, s }
+  /** Intensidade da chuva ou neve em log2(1 + 10 × mm/h). */
+  rainLog(lat, lon) { return this.rainGrid ? this.sample.call(this.rainGrid, this.rainGrid.l, lat, lon) : NaN; }
+  /** Neve (1) ou chuva (0). */
+  snow(lat, lon) { return this.rainGrid?.s ? this.sample.call(this.rainGrid, this.rainGrid.s, lat, lon) : 0; }
+  /** Intensidade em mm/h. */
+  rain(lat, lon) { return (2 ** this.rainLog(lat, lon) - 1) / 10; }
   /** Temperatura do ar a 2 m, em °C. */
   temp(lat, lon) { return this.t ? this.sample(this.t, lat, lon) : NaN; }
   /** Nebulosidade total, em % (0–100). */
   cloud(lat, lon) { return this.c ? this.sample(this.c, lat, lon) : NaN; }
 }
 
-/** Converte o JSON compacto do GFS em MeteoGrid (u, v em m/s; p em hPa; r em mm/h). */
+/** A chuva do JSON: `rain` (0,5°, com neve) ou, se essa falhou, `r` (1°, sem neve). */
+function rainGridFrom(json) {
+  const at = ({ nx, ny, d }) => ({ nx, ny, lon0: -180, lat0: 90, dx: d, dy: d });
+  if (json.rain) {
+    const b = decode(json.rain.v, Uint8Array);
+    return { ...at(json.rain), l: Float32Array.from(b, (x) => (x & 127) / 12), s: Float32Array.from(b, (x) => x >> 7) };
+  }
+  return json.r ? { ...at(json), l: Float32Array.from(decode(json.r, Uint8Array), (x) => x / 25), s: null } : null;
+}
+
+/** Converte o JSON compacto do GFS em MeteoGrid (u, v em m/s; p em hPa). */
 export function gridFromGFS(json) {
   const n = json.nx * json.ny;
   const u = new Float32Array(n), v = new Float32Array(n);
   const ui = decode(json.u, Int8Array), vi = decode(json.v, Int8Array);
   for (let k = 0; k < n; k++) { u[k] = ui[k] / 2; v[k] = vi[k] / 2; }
-  let p = null, r = null;
+  let p = null;
   if (json.p) { const pi = decode(json.p, Int16Array); p = new Float32Array(n); for (let k = 0; k < n; k++) p[k] = (pi[k] + 10000) / 10; }
-  if (json.r) { const ri = decode(json.r, Uint8Array); r = new Float32Array(n); for (let k = 0; k < n; k++) r[k] = (2 ** (ri[k] / 25) - 1) / 10; }
   const c = json.c ? Float32Array.from(decode(json.c, Uint8Array)) : null;
   const t = json.t ? Float32Array.from(decode(json.t, Uint8Array), (x) => x / 1.7 - 90) : null;
-  return new MeteoGrid({ nx: json.nx, ny: json.ny, lon0: json.lon0, lat0: json.lat0, dx: json.d, dy: json.d, u, v, p, r, c, t,
+  return new MeteoGrid({ nx: json.nx, ny: json.ny, lon0: json.lon0, lat0: json.lat0, dx: json.d, dy: json.d, u, v, p, c, t, rainGrid: rainGridFrom(json),
     meta: { source: json.source, run: json.run, valid: json.valid, fh: json.fh } });
 }
 

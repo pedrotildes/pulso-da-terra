@@ -8,6 +8,7 @@ import { fieldTiles } from './windfield.js';
 import { cloudFieldTiles } from './clouds.js';
 import { tempFieldTiles, tempColorExpr } from './tempfield.js';
 import { FIELD_TILE } from './fieldtiles.js';
+import { rainFieldTiles } from './rainfield.js';
 import { waveFieldTiles, waveColorExpr } from './wavefield.js';
 
 const EMPTY = { type: 'FeatureCollection', features: [] };
@@ -109,6 +110,7 @@ export function setupLayers(map, { plates, volcanoesGJ }) {
   map.addSource('wind-field', { type: 'raster', tiles: [fieldTiles()], tileSize: FIELD_TILE, maxzoom: 7 });
   map.addSource('temp-field', { type: 'raster', tiles: [tempFieldTiles()], tileSize: FIELD_TILE, maxzoom: 6 });
   map.addSource('cloud-field', { type: 'raster', tiles: [cloudFieldTiles()], tileSize: FIELD_TILE, maxzoom: 6 });
+  map.addSource('rain-field', { type: 'raster', tiles: [rainFieldTiles()], tileSize: FIELD_TILE, maxzoom: 6 });
   map.addSource('wave-field', { type: 'raster', tiles: [waveFieldTiles()], tileSize: FIELD_TILE, maxzoom: 7 });
   map.addSource('sst-anom', { type: 'raster', tiles: [URLS.sstAnom], tileSize: 256, maxzoom: 6, attribution: 'Anomalia da temperatura do mar: NASA GHRSST MUR25 (GIBS)' });
   map.addSource('rain-sat', { type: 'raster', tiles: [URLS.imerg.replace('https://', 'chuvasat://')], tileSize: 256, maxzoom: 6, attribution: 'Chuva por satélite: NASA GPM IMERG (GIBS)' });
@@ -149,6 +151,9 @@ export function setupLayers(map, { plates, volcanoesGJ }) {
   // Nebulosidade prevista (modelo GFS; no modo «Previsão»). As nuvens por satélite são uma animação (radar.js) aqui por baixo.
   add({ id: 'cloud-field', type: 'raster', source: 'cloud-field', layout: { visibility: 'none' },
     paint: { 'raster-opacity': 1, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } });
+  // Chuva prevista (modelo GFS; no modo «Previsão»)
+  add({ id: 'rain-field', type: 'raster', source: 'rain-field', layout: { visibility: 'none' },
+    paint: { 'raster-opacity': 0.95, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } });
   // Chuva por satélite (GPM IMERG)
   add({ id: 'rain-sat', type: 'raster', source: 'rain-sat', layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.9, 'raster-fade-duration': 0 } });
 
@@ -455,6 +460,10 @@ export function setTempFill(map, on, fill) {
   tempFillShown = key;
   map.setLayoutProperty('temp-field', 'visibility', on && fill ? 'visible' : 'none');
   map.setPaintProperty('temp-iso', 'line-color', fill ? 'rgba(255,255,255,0.7)' : tempColorExpr());
+}
+
+export function refreshRainField(map) {
+  map.getSource('rain-field')?.setTiles([rainFieldTiles()]);
 }
 
 export function refreshCloudField(map) {

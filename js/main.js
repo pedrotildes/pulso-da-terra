@@ -22,7 +22,7 @@ import { haversineKm } from './lib/geo.js';
 import { createMap, startSpin } from './ui/map.js';
 import {
   setupLayers, setVisible, setPlatesVisible, setCategoryData, setFireDays, setSelection, setFeltRings, setArea,
-  setNearCircle, StormMarkers, PulseMarkers, INTERACTIVE, onNearSide, setHistory, setContextVisible, setPressureData, setIsotherm, setWindArrows, setStreamlines, refreshWindField, refreshCloudField, setTemperature, setTempFill, setWindFill, setWaveFill, setWaveLines, refreshWaveField,
+  setNearCircle, StormMarkers, PulseMarkers, INTERACTIVE, onNearSide, setHistory, setContextVisible, setPressureData, setIsotherm, setWindArrows, setStreamlines, refreshWindField, refreshCloudField, refreshRainField, setTemperature, setTempFill, setWindFill, setWaveFill, setWaveLines, refreshWaveField,
 } from './ui/layers.js';
 import { renderSidebar, updateSidebar } from './ui/sidebar.js';
 import { renderEventPanel, nowHTML, renderNearPanel, historyHTML } from './ui/panel.js';
@@ -39,6 +39,7 @@ import { getItem, setItem } from './lib/store.js';
 import { registerWindFieldProtocol, setFieldGrid } from './ui/windfield.js';
 import { registerCloudProtocols, cloudFrames, setCloudGrid } from './ui/clouds.js';
 import { registerTempFieldProtocol, setTempGrid } from './ui/tempfield.js';
+import { registerRainFieldProtocol, setRainGrid } from './ui/rainfield.js';
 
 const $ = (id) => document.getElementById(id);
 const NEAR_KM = 300;
@@ -208,7 +209,9 @@ const ctxLoaders = {
     updateWindArrows();
   },
   async chuva() {
-    await ensureMeteo().catch(() => null); // a chuva do modelo só serve para as explicações
+    // agora: satélite ou radar (animações próprias); a grelha do GFS serve a «Previsão» e as explicações
+    await ensureMeteo().catch(() => null);
+    syncMeteoLayers();
   },
   async pressao() {
     await ensureMeteo();
@@ -257,6 +260,7 @@ function syncMeteoLayers() {
     pressao: () => drawPressure(g, g.meta.coarse ? meteoSamples : null),
     temp: () => { if (g.t) { setTempGrid(g); setTemperature(map, buildIsotherms(g)); } },
     nuvens: () => { setCloudGrid(g); refreshCloudField(map); },
+    chuva: () => { setRainGrid(g); refreshRainField(map); },
   };
   for (const [k, fn] of Object.entries(draw)) {
     if (state.ctx[k] && drawnGrid[k] !== g) { drawnGrid[k] = g; fn(); }
@@ -278,8 +282,38 @@ async function loadForecastIndex() {
   } catch { /* sem previsão: fica só a hora atual */ }
 }
 
-const forecastMeteo = () => (state.ctx.pressao || state.ctx.vento || state.ctx.nuvens || state.ctx.temp) && !state.meteo?.meta?.coarse;
+const forecastMeteo = () => ['pressao', 'vento', 'nuvens', 'temp', 'chuva'].some((k) => state.ctx[k]) && !state.meteo?.meta?.coarse;
 const forecastWaves = () => state.on.has('ondulacao') && !!state.wavesNow;
+
+/**
+ * De onde vem a chuva que está no mapa: 'sat' | 'radar' | 'modelo' (null se a camada está desligada).
+ * O satélite e o radar só veem a chuva que já caiu: na «Previsão» entra a do modelo, à hora mostrada.
+ * O radar é mesmo «agora», por isso só dá lugar ao modelo quando se avança para uma hora futura.
+ */
+function rainSource() {
+  if (!state.ctx.chuva) return null;
+  const m = state.ctxMode.chuva;
+  if (timeline.mode !== 'forecast' || !state.meteo?.rainGrid) return m;
+  return m === 'radar' && !fc.shown ? m : 'modelo';
+}
+function syncRain() {
+  const src = rainSource();
+  if (src === 'radar' && !radar.wanted) {
+    radar.start().catch((e) => { toast(`⚠️ ${e.message}`); state.ctxMode.chuva = 'sat'; render(); });
+  }
+  if (src !== 'radar' && radar.wanted) radar.stop();
+  if (src === 'sat' && !state.rainSatDaily && !satRain.wanted) {
+    satRain.start().catch(() => { state.rainSatDaily = true; render(); });
+  }
+  if (src !== 'sat' && satRain.wanted) satRain.stop();
+  map.setLayoutProperty('rain-sat', 'visibility', src === 'sat' && state.rainSatDaily ? 'visible' : 'none');
+  map.setLayoutProperty('rain-field', 'visibility', src === 'modelo' ? 'visible' : 'none');
+  // na «Previsão» o primeiro botão passa a «Modelo»; fica aceso o que está mesmo no mapa
+  const [bSat, bRadar] = ['sat', 'radar'].map((k) => $('sub-chuva').querySelector(`[data-mode="${k}"]`));
+  bSat.textContent = timeline.mode === 'forecast' && state.meteo?.rainGrid ? 'Modelo' : 'Satélite';
+  bSat.classList.toggle('on', src === 'sat' || src === 'modelo');
+  bRadar.classList.toggle('on', src === 'radar');
+}
 
 function frameData(kind, i) {
   const file = fc.index?.frames[i]?.[kind];
@@ -320,6 +354,7 @@ async function showForecastFrame(i) {
   if (grid && grid !== state.meteo) applyMeteoGrid(grid);
   if (waves && waves !== state.waves) applyWaveGrid(waves);
   fc.shown = target;
+  syncRain();
   drawLegend();
   // a hora seguinte começa já a descarregar, para a animação não parar
   const next = target + 1;
@@ -343,8 +378,8 @@ function toggleContext(name) {
   touched = true;
   const p = setContext(name, !state.ctx[name]);
   if (state.ctx[name] && ['pressao', 'vento', 'temp'].includes(name)) p.then(() => afterForecastLayer());
-  // as nuvens não mudam a linha do tempo (o satélite é «agora»); se já estiver na previsão, mostram a hora prevista
-  if (state.ctx[name] && name === 'nuvens' && timeline.mode === 'forecast') p.then(() => showForecastFrame(timeline.frame));
+  // as nuvens e a chuva não mudam a linha do tempo (o satélite é «agora»); se já estiver na previsão, mostram a hora prevista
+  if (state.ctx[name] && ['nuvens', 'chuva'].includes(name) && timeline.mode === 'forecast') p.then(() => showForecastFrame(timeline.frame));
   return p;
 }
 function setContext(name, on, mode) {
@@ -596,7 +631,7 @@ function refreshSidebar() {
 function legendOpts() {
   return {
     on: state.on, plates: state.plates, ctx: state.ctx, mode: state.ctxMode, meteo: state.meteo?.meta,
-    rainTime: state.rainTime, rainDaily: state.rainSatDaily, windFill: state.windFill,
+    rainTime: state.rainTime, rainDaily: state.rainSatDaily, rainModel: rainSource() === 'modelo', windFill: state.windFill,
     cloudMode: timeline.mode === 'forecast' ? 'modelo' : 'sat', cloudTime: state.cloudTime,
     waveFill: state.waveFill, waveGrid: !!state.waves, tempFill: state.tempFill,
   };
@@ -610,7 +645,7 @@ function drawLegend() {
 function isolineSources() {
   return fontesFor({
     on: state.on, plates: state.plates, ctx: state.ctx, mode: state.ctxMode, meteoCoarse: !!state.meteo?.meta?.coarse,
-    waveGrid: !!state.waves, hist: state.hist?.length > 0, forecast: timeline.mode === 'forecast',
+    waveGrid: !!state.waves, hist: state.hist?.length > 0, forecast: timeline.mode === 'forecast', rainModel: rainSource() === 'modelo',
   });
 }
 
@@ -631,7 +666,7 @@ function isolineFicha({ title, sub, defaults, lote = null, exportCount = null })
     ev, catName: ev ? CATS[ev.cat].nome : null, catIcon: ev ? CATS[ev.cat].icon : null,
     explanation: ev && state.explanation?.ev === ev ? state.explanation.ex : null,
     on: [...state.on], plates: state.plates, ctx: { ...state.ctx }, mode: { ...state.ctxMode }, windFill: state.windFill, waveFill: state.waveFill,
-    forecast: timeline.mode === 'forecast', cloudTime: state.cloudTime,
+    forecast: timeline.mode === 'forecast', cloudTime: state.cloudTime, rainModel: rainSource() === 'modelo',
     meteoValid: state.meteo?.meta?.valid ? Date.parse(state.meteo.meta.valid) : null, meteoCoarse: !!state.meteo?.meta?.coarse,
     waveGrid: !!state.waves, waveValid: state.waves ? Date.parse(state.waves.meta.valid) : null,
     rainTime: state.rainTime, hist: state.hist?.length > 0,
@@ -687,22 +722,12 @@ function render() {
   if (wantParticles && !particles.on) { particles.setGrid(state.meteo); particles.start(); }
   if (!wantParticles && particles.on) particles.stop();
   updateWindArrows();
-  const wantRadar = state.ctx.chuva && state.ctxMode.chuva === 'radar';
-  const wantSat = state.ctx.chuva && state.ctxMode.chuva === 'sat';
-  if (wantRadar && !radar.timer && !radar.starting) {
-    radar.start().catch((e) => { toast(`⚠️ ${e.message}`); state.ctxMode.chuva = 'sat'; render(); });
-  }
-  if (!wantRadar && radar.timer) radar.stop();
-  if (wantSat && !state.rainSatDaily && !satRain.timer && !satRain.starting) {
-    satRain.start().catch(() => { state.rainSatDaily = true; render(); });
-  }
-  if (!wantSat && satRain.timer) satRain.stop();
-  map.setLayoutProperty('rain-sat', 'visibility', wantSat && state.rainSatDaily ? 'visible' : 'none');
+  syncRain();
   // nuvens: satélite («agora», animação das últimas 24 h) ou nebulosidade do GFS (modo «Previsão»)
   const fcMode = timeline.mode === 'forecast';
   const wantCloudSat = state.ctx.nuvens && !fcMode;
-  if (wantCloudSat && !cloudSat.timer && !cloudSat.starting) cloudSat.start().catch((e) => toast(`⚠️ ${e.message}`));
-  if (!wantCloudSat && cloudSat.timer) cloudSat.stop();
+  if (wantCloudSat && !cloudSat.wanted) cloudSat.start().catch((e) => toast(`⚠️ ${e.message}`));
+  if (!wantCloudSat && cloudSat.wanted) cloudSat.stop();
   map.setLayoutProperty('cloud-field', 'visibility', state.ctx.nuvens && fcMode && state.meteo?.c ? 'visible' : 'none');
   // Com a chuva ligada, o fundo fica mais escuro e menos saturado para os tons frios se destacarem.
   map.setPaintProperty('bluemarble', 'raster-brightness-max', state.ctx.chuva ? 0.45 : 0.62);
@@ -907,6 +932,7 @@ async function boot() {
   registerWindFieldProtocol();
   registerCloudProtocols();
   registerTempFieldProtocol();
+  registerRainFieldProtocol();
   registerWaveFieldProtocol();
   loader('A preparar o globo e as placas tectónicas…');
   try {
@@ -1088,7 +1114,7 @@ async function boot() {
       if (ctxOn.length && state.on.size <= 1) {
         const T = {
           vento: [prev ? 'O vento previsto' : 'O vento agora', 'Vento a 10 m · modelo GFS da NOAA'],
-          chuva: state.ctxMode.chuva === 'radar' ? ['Chuva agora', 'Radar de precipitação · RainViewer'] : ['A chuva vista do espaço', 'Satélites GPM · NASA'],
+          chuva: rainSource() === 'modelo' ? [prev ? 'A chuva prevista' : 'A chuva agora, segundo o modelo', 'Precipitação · modelo GFS da NOAA'] : state.ctxMode.chuva === 'radar' ? ['Chuva agora', 'Radar de precipitação · RainViewer'] : ['A chuva vista do espaço', 'Satélites GPM · NASA'],
           pressao: ['Anticiclones e depressões', 'Pressão ao nível do mar · modelo GFS da NOAA'],
           sst: state.ctxMode.sst === 'anom' ? ['O mar mais quente (e mais frio) do que o normal', 'Anomalia da temperatura do mar · NASA'] : ['A temperatura do mar', 'Satélites · NASA GHRSST'],
           temp: [prev ? 'A temperatura prevista' : 'A temperatura do ar agora', 'Temperatura a 2 m · modelo GFS da NOAA'],
@@ -1096,7 +1122,7 @@ async function boot() {
           nuvens: prev ? ['As nuvens previstas', 'Nebulosidade · modelo GFS da NOAA'] : ['As nuvens vistas do espaço', 'Satélites geoestacionários · EUMETSAT'],
         };
         const [title, sub] = T[ctxOn[0]];
-        const quando = ['vento', 'pressao', 'nuvens', 'temp'].includes(ctxOn[0]) && prev ? prev : new Date().toLocaleDateString('pt-PT', { day: 'numeric', month: 'long' });
+        const quando = (['vento', 'pressao', 'nuvens', 'temp'].includes(ctxOn[0]) || (ctxOn[0] === 'chuva' && rainSource() === 'modelo')) && prev ? prev : new Date().toLocaleDateString('pt-PT', { day: 'numeric', month: 'long' });
         return { title, sub: `${sub} · ${quando}` };
       }
       const names = [...state.on].map((c) => CATS[c].nome.toLowerCase());
@@ -1106,7 +1132,7 @@ async function boot() {
       .concat(state.plates ? [{ icon: '🧩', nome: 'Placas tectónicas', color: '#2ee6c5' }] : [])
       .concat(state.ctx.pressao ? [{ icon: '〽️', nome: 'Pressão', color: '#93c5fd' }] : [])
       .concat(state.ctx.vento ? [{ icon: '🌬️', nome: 'Vento', color: '#8be9fd' }] : [])
-      .concat(state.ctx.chuva ? [{ icon: '🌧️', nome: state.ctxMode.chuva === 'radar' ? 'Radar de chuva' : 'Chuva (satélite)', color: '#60a5fa' }] : [])
+      .concat(state.ctx.chuva ? [{ icon: '🌧️', nome: { modelo: 'Chuva prevista', radar: 'Radar de chuva', sat: 'Chuva (satélite)' }[rainSource()], color: '#60a5fa' }] : [])
       .concat(state.ctx.nuvens ? [{ icon: '☁️', nome: 'Nuvens', color: '#e2e8f0' }] : [])
       .concat(state.ctx.temp ? [{ icon: '🌤️', nome: 'Temperatura do ar', color: '#fde047' }] : [])
       .concat(state.ctx.fundo ? [{ icon: '⚓', nome: 'Fundo do mar', color: '#90bef4' }] : [])

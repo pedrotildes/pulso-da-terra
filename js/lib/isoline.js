@@ -55,7 +55,7 @@ export function localFor(lat, lon) {
 }
 
 /** As fontes dos dados que aparecem na imagem (nomes da lista da isoline; nunca o nome da app). */
-export function fontesFor({ on = new Set(), plates = false, ctx = {}, mode = {}, meteoCoarse = false, waveGrid = false, hist = false, forecast = false }) {
+export function fontesFor({ on = new Set(), plates = false, ctx = {}, mode = {}, meteoCoarse = false, waveGrid = false, hist = false, forecast = false, rainModel = false }) {
   const L = [];
   const add = (...s) => s.forEach((x) => { if (!L.includes(x)) L.push(x); });
   if (on.has('sismo') || hist) add('USGS');
@@ -69,7 +69,7 @@ export function fontesFor({ on = new Set(), plates = false, ctx = {}, mode = {},
   if (on.has('ondulacao')) add(waveGrid ? 'NOAA GFS-Wave' : 'Open-Meteo (CC BY 4.0)');
   if (plates) add('Bird (2003)');
   if (ctx.pressao || ctx.vento || ctx.temp) add(meteoCoarse ? 'Open-Meteo (CC BY 4.0)' : 'NOAA GFS');
-  if (ctx.chuva) add(mode.chuva === 'radar' ? 'RainViewer' : 'NASA GPM IMERG');
+  if (ctx.chuva) add(rainModel ? 'NOAA GFS' : mode.chuva === 'radar' ? 'RainViewer' : 'NASA GPM IMERG');
   if (ctx.sst) {
     add('NASA GHRSST MUR');
     if (mode.sst !== 'anom') add('Open-Meteo (CC BY 4.0)');
@@ -108,7 +108,7 @@ const MODEL_CTX = ['vento', 'pressao', 'temp'];
  * - `tempo`: um fenómeno a acontecer agora em Portugal;
  * - `analise`: o resto (o mundo, histórias, explicações).
  */
-export function categoriaFor({ kind, ev = null, on = new Set(), ctx = {}, waveGrid = false, center = null, zoom = 0, now = Date.now(), forecast = false }) {
+export function categoriaFor({ kind, ev = null, on = new Set(), ctx = {}, waveGrid = false, center = null, zoom = 0, now = Date.now(), forecast = false, rainModel = false }) {
   if (kind === 'historia') return 'analise';
   if (kind === 'evento' && ev) {
     if (String(ev.id).startsWith('wg-')) return 'previsao';
@@ -116,7 +116,7 @@ export function categoriaFor({ kind, ev = null, on = new Set(), ctx = {}, waveGr
     return recent && regionPT(ev.lat, ev.lon) ? 'tempo' : 'analise';
   }
   const ctxOn = Object.keys(ctx).filter((k) => ctx[k]);
-  const isModel = (k) => MODEL_CTX.includes(k) || (k === 'nuvens' && forecast); // as nuvens na previsão vêm do GFS
+  const isModel = (k) => MODEL_CTX.includes(k) || (k === 'nuvens' && forecast) || (k === 'chuva' && rainModel); // na previsão vêm do GFS
   const obs = [...on].filter((c) => !(c === 'ondulacao' && waveGrid)).length + ctxOn.filter((k) => !isModel(k)).length;
   const model = ctxOn.filter(isModel).length + (on.has('ondulacao') && waveGrid ? 1 : 0);
   if (model && !obs) return 'previsao';
@@ -217,14 +217,14 @@ export function descreverDados(x) {
   if (ctx.pressao && ctx.vento) P.push('Pressão e vento');
   else if (ctx.pressao) P.push('Pressão ao nível do mar');
   else if (ctx.vento) P.push('Vento a 10 m');
-  if (ctx.chuva) P.push(mode.chuva === 'radar' ? 'Radar de chuva' : 'Chuva por satélite');
+  if (ctx.chuva) P.push(x.rainModel ? 'Chuva prevista' : mode.chuva === 'radar' ? 'Radar de chuva' : 'Chuva por satélite');
   if (ctx.sst) P.push(mode.sst === 'anom' ? 'Anomalia da temperatura do mar' : 'Temperatura do mar');
   if (ctx.fundo) P.push('Profundidade do fundo do mar');
   if (ctx.temp) P.push('Temperatura do ar');
   if (ctx.nuvens) P.push(x.forecast ? 'Nebulosidade prevista' : 'Nuvens por satélite');
   if (x.plates && !on.has('sismo')) P.push('Placas tectónicas');
   let s = P.slice(0, 2).join(' · ');
-  const t = ctx.pressao || ctx.vento || ctx.temp || (ctx.nuvens && x.forecast) ? x.meteoValid : on.has('ondulacao') && x.waveGrid ? x.waveValid : null;
+  const t = ctx.pressao || ctx.vento || ctx.temp || (ctx.nuvens && x.forecast) || (ctx.chuva && x.rainModel) ? x.meteoValid : on.has('ondulacao') && x.waveGrid ? x.waveValid : null;
   if (t && !on.has('sismo')) s += ` · NOAA, ${fmtCurto(t)}`;
   return s;
 }
@@ -264,6 +264,7 @@ const LAYER_ALT = {
   ventoMancha: 'o vento a 10 m (as cores de fundo mostram a força e as linhas o caminho)',
   pressao: 'as isóbaras da pressão ao nível do mar, com os anticiclones (A) e as depressões (B)',
   chuva: 'a chuva (dos tons verdes, chuva fraca, aos violetas, chuva muito forte)',
+  chuvaModelo: 'a chuva prevista pelo modelo (dos tons verdes, chuva fraca, aos violetas, chuva muito forte) e a neve (branco)',
   sst: 'a temperatura da superfície do mar',
   sstAnom: 'a diferença da temperatura do mar face ao normal (azul, mais frio; vermelho, mais quente)',
   ondulacao: 'a altura das ondas (cor do tracejado: ciano, até 2 m; anil e violeta, mais altas) e o sentido em que viajam',
@@ -294,7 +295,9 @@ function textoMapa(x) {
       : '〰️ A altura das ondas e o sentido em que viajam.');
   }
   if (x.ctx.chuva) {
-    L.push(x.mode.chuva === 'radar'
+    L.push(x.rainModel
+      ? `🌧️ A chuva prevista pelo modelo GFS da NOAA${para(x.meteoValid)}: dos tons verdes, chuva fraca, aos violetas, chuva muito forte. A neve está a branco.`
+      : x.mode.chuva === 'radar'
       ? `🌧️ A chuva da última hora vista pelos radares meteorológicos${quando(x.rainTime)}.`
       : `🌧️ A chuva vista do espaço pelos satélites da missão GPM da NASA${quando(x.rainTime)}.`);
   }
@@ -331,7 +334,7 @@ export function buildFicha(x) {
   const dia = new Date(now).toISOString().slice(0, 10).replace(/-/g, '');
   const ctxOn = Object.keys(x.ctx).filter((k) => x.ctx[k]);
   const lista = fontesFor({ on: new Set(x.on), plates: x.plates, ctx: x.ctx, mode: x.mode, meteoCoarse: x.meteoCoarse, waveGrid: x.waveGrid, hist: x.hist, forecast: x.forecast });
-  const categoria = categoriaFor({ kind: x.kind, ev: x.ev, on: new Set(x.on), ctx: x.ctx, waveGrid: x.waveGrid, center: x.center, zoom: x.zoom, now, forecast: x.forecast });
+  const categoria = categoriaFor({ kind: x.kind, ev: x.ev, on: new Set(x.on), ctx: x.ctx, waveGrid: x.waveGrid, center: x.center, zoom: x.zoom, now, forecast: x.forecast, rainModel: x.rainModel });
   const dados = {};
   let serie, capa, texto, local = null, alvo = x.center;
   const tags = new Set();
@@ -394,7 +397,7 @@ export function buildFicha(x) {
     tags.add(categoria === 'analise' ? '#geografia' : '#tempo');
   }
 
-  const camadas = [...ctxOn.map((k) => (k === 'sst' && x.mode.sst === 'anom' ? 'sstAnom' : k === 'vento' && x.windFill && x.mode.vento !== 'setas' ? 'ventoMancha' : k === 'nuvens' && x.forecast ? 'nuvensModelo' : k)), ...x.on.map((c) => (c === 'ondulacao' && x.waveFill && x.waveGrid ? 'ondulacaoMancha' : c)), ...(x.plates ? ['plates'] : [])]
+  const camadas = [...ctxOn.map((k) => (k === 'sst' && x.mode.sst === 'anom' ? 'sstAnom' : k === 'vento' && x.windFill && x.mode.vento !== 'setas' ? 'ventoMancha' : k === 'nuvens' && x.forecast ? 'nuvensModelo' : k === 'chuva' && x.rainModel ? 'chuvaModelo' : k)), ...x.on.map((c) => (c === 'ondulacao' && x.waveFill && x.waveGrid ? 'ondulacaoMancha' : c)), ...(x.plates ? ['plates'] : [])]
     .map((k) => LAYER_ALT[k]).filter(Boolean);
   const marca = x.kind === 'evento' && x.ev?.cat === 'sismo' ? ', com o sismo assinalado' : '';
   let alt = `Mapa ${x.area.de}${marca}: ${camadas.length ? camadas.join('; ') : 'imagem de satélite da NASA'}.`;

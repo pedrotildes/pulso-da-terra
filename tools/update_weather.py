@@ -37,6 +37,9 @@ FILTER = ("https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_1p00.pl?file=gfs.t{cc
           "&var_UGRD=on&var_VGRD=on&var_PRMSL=on&var_PRATE=on&var_TCDC=on&var_TMP=on"
           "&lev_10_m_above_ground=on&lev_2_m_above_ground=on&lev_mean_sea_level=on&lev_surface=on&lev_entire_atmosphere=on"
           "&dir=%2Fgfs.{day}%2F{cc:02d}%2Fatmos")
+# Chuva e neve numa grelha mais fina: as frentes são faixas estreitas, que a 1° ficam aos quadrados
+RAIN_FILTER = ("https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_0p50.pl?file=gfs.t{cc:02d}z.pgrb2full.0p50.f{fh:03d}"
+               "&var_PRATE=on&var_CSNOW=on&lev_surface=on&dir=%2Fgfs.{day}%2F{cc:02d}%2Fatmos")
 WAVE_FILTER = ("https://nomads.ncep.noaa.gov/cgi-bin/filter_gfswave.pl?file=gfswave.t{cc:02d}z.global.0p25.f{fh:03d}.grib2"
                "&var_HTSGW=on&var_DIRPW=on&var_PERPW=on&lev_surface=on&dir=%2Fgfs.{day}%2F{cc:02d}%2Fwave%2Fgridded")
 
@@ -85,15 +88,19 @@ def valid_iso(run, fh):
 
 
 def read_grib(raw, tmp_path, names):
-    """Os campos pedidos de um GRIB, de norte para sul. `names` mapeia shortName → nome curto."""
+    """Os campos pedidos de um GRIB, de norte para sul. `names` mapeia shortName → nome curto.
+    A chuva e as nuvens vêm também em média das últimas horas: prefere-se o valor à hora certa, como a pressão."""
     with open(tmp_path, "wb") as f:
         f.write(raw)
-    fields = {}
+    fields, instant = {}, set()
     try:
         with pygrib.open(tmp_path) as grbs:
             for g in grbs:
                 name = names.get(g.shortName) or names.get(g.shortName.upper()) or names.get(g.shortName.lower())
-                if name and name not in fields:
+                now = g.stepType == "instant"
+                if name and (name not in fields or (now and name not in instant)):
+                    if now:
+                        instant.add(name)
                     vals = np.ma.filled(np.ma.asarray(g.values, dtype=np.float64), np.nan)
                     lats = g.latlons()[0][:, 0]
                     if lats[0] < lats[-1]:  # garantir norte → sul
@@ -136,6 +143,27 @@ def encode_gfs(raw, run, fh):
     if "c" in fields:
         out["c"] = b64(np.clip(np.round(np.nan_to_num(fields["c"])), 0, 100).astype(np.uint8))
     return out, fields
+
+
+def add_rain(out, run, fh):
+    """Troca a chuva de 1° pela de 0,5°, com a neve à parte. Se falhar, fica a de 1°."""
+    try:
+        raw = fetch(RAIN_FILTER.format(cc=run.hour, fh=fh, day=run.strftime("%Y%m%d")))
+        if raw[:4] != b"GRIB":
+            raise ValueError("ficheiro indisponível")
+        fields = read_grib(raw, OUT + f".chuva.{fh:03d}.grb2", {"prate": "r", "csnow": "s"})
+        mmh = np.clip(np.nan_to_num(fields["r"]), 0, None) * 3600
+        q = np.clip(np.round(np.log2(1 + mmh * 10) * 12), 0, 127).astype(np.uint8)
+        q[mmh < 0.1] = 0
+        if "s" in fields:
+            q[(q > 0) & (np.nan_to_num(fields["s"]) > 0.5)] |= 128
+        q = np.roll(q, q.shape[1] // 2, axis=1)  # longitudes −180 … 179,5
+    except Exception as e:  # noqa: BLE001 — a chuva fina não pode impedir o resto
+        print(f"  chuva a 0,5° (+{fh} h): {str(e)[:100]}; fica a de 1°", file=sys.stderr)
+        return
+    # v: 7 bits com log2(1 + 10 × mm/h) × 12 (0 = menos de 0,1 mm/h) e o bit mais alto a 1 se for neve
+    out["rain"] = {"nx": q.shape[1], "ny": q.shape[0], "d": 180 / (q.shape[0] - 1), "v": b64(q)}
+    out.pop("r", None)
 
 
 WAVE_NAMES = {"swh": "h", "htsgw": "h", "dirpw": "d", "perpw": "t"}
@@ -194,6 +222,7 @@ def update_forecast(run, fh0):
             break
         frame = {"fh": fh, "valid": valid_iso(run, fh), "gfs": f"gfs-{fh:03d}.json", "ondas": None}
         gfs, _ = encode_gfs(raw, run, fh)
+        add_rain(gfs, run, fh)
         write_json(os.path.join(tmp_dir, frame["gfs"]), gfs)
         try:
             wraw = wave_raw(run, fh)
@@ -220,6 +249,7 @@ def main(forecast=True):
     run, fh, raw = latest_grib(now)
     os.makedirs(METEO, exist_ok=True)
     out, fields = encode_gfs(raw, run, fh)
+    add_rain(out, run, fh)
     write_json(OUT, out)
     p = fields["p"] / 100
     print(f"GFS {out['run']} +{fh} h (válido {out['valid']}) → {OUT} ({os.path.getsize(OUT) // 1024} KB) · "

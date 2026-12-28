@@ -72,7 +72,9 @@ test('ficheiro real do GFS (se existir) descodifica valores plausíveis', () => 
   assert.ok(Math.min(...p) > 900 && Math.max(...p) < 1090);
   const ws = Array.from(g.u, (x, k) => Math.hypot(x, g.v[k]));
   assert.ok(Math.max(...ws) < 70);
-  assert.ok(g.r && Math.max(...g.r) >= 0);
+  assert.ok(g.rainGrid && g.rainGrid.l.length === g.rainGrid.nx * g.rainGrid.ny);
+  const mm = (2 ** g.rainGrid.l.reduce((a, b) => Math.max(a, b), 0) - 1) / 10;
+  assert.ok(mm > 1 && mm < 200, `${mm} mm/h`); // há sempre chuva forte em algum sítio
 });
 
 test('advect: partícula anda para leste com vento de oeste e mais devagar com mais zoom (em graus)', async () => {
@@ -271,4 +273,62 @@ test('temperatura do ar: descodifica, dá cores e isotérmicas de 5 em 5 graus',
   assert.deepEqual([...new Set(iso.map((f) => f.properties.t))].sort((a, b) => a - b), [-20, -15, -10, -5, 0, 5, 10, 15, 20, 25]);
   const zero = iso.filter((f) => f.properties.t === 0).flatMap((f) => f.geometry.coordinates);
   assert.ok(zero.every(([, la]) => Math.abs(Math.abs(la) - 45) < 2)); // 0 °C a ~45° de latitude
+});
+
+test('chuva prevista: grelha de 0,5° com neve, cores do satélite e recurso à grelha de 1°', async () => {
+  const { gridFromGFS } = await import('../js/data/gfs.js');
+  const { rainFieldPixels, drizzleFade } = await import('../js/ui/rainfield.js');
+  const { legendBlocks } = await import('../js/ui/legend.js');
+  const b64 = (a) => Buffer.from(a.buffer).toString('base64');
+  const n1 = 360 * 181, base = { nx: 360, ny: 181, lon0: -180, lat0: 90, d: 1, u: b64(new Int8Array(n1)), v: b64(new Int8Array(n1)) };
+  const q = (mmh) => Math.round(Math.log2(1 + mmh * 10) * 12);
+  // chuva de 10 mm/h a leste de 0°, neve de 2 mm/h a oeste, nada a sul do equador
+  const v = new Uint8Array(720 * 361).map((_, k) => { const i = Math.floor(k / 720), j = k % 720; return i > 180 ? 0 : j >= 360 ? q(10) : q(2) | 128; });
+  const g = gridFromGFS({ ...base, rain: { nx: 720, ny: 361, d: 0.5, v: b64(v) } });
+  assert.ok(Math.abs(g.rain(45, 90) - 10) < 0.5 && g.snow(45, 90) === 0);
+  assert.ok(Math.abs(g.rain(45, -90) - 2) < 0.2 && g.snow(45, -90) === 1);
+  assert.equal(g.rain(-45, 90), 0);
+  const px = rainFieldPixels(g, 0, 0, 0, 8), at = (j, i) => [...px.slice((j * 8 + i) * 4, (j * 8 + i) * 4 + 4)];
+  const [r, gg, b, a] = at(2, 6);
+  assert.ok(b > r && b > 200 && a > 200, `chuva forte azul: ${at(2, 6)}`);
+  assert.ok(Math.min(...at(2, 1).slice(0, 3)) > 230, `neve branca: ${at(2, 1)}`);
+  assert.equal(at(6, 6)[3], 0);
+  assert.ok(gg > 0 && drizzleFade(1) === 0 && drizzleFade(3) === 1);
+  // sem a grelha fina fica a de 1°, sem neve; sem nenhuma, não há valor
+  const g1 = gridFromGFS({ ...base, r: b64(new Uint8Array(n1).fill(Math.round(Math.log2(1 + 50) * 25))) });
+  assert.ok(Math.abs(g1.rain(10, 10) - 5) < 0.2 && g1.snow(10, 10) === 0);
+  assert.ok(Number.isNaN(gridFromGFS(base).rain(0, 0)));
+  const leg = (o) => legendBlocks({ on: new Set(), ctx: { chuva: true }, mode: { chuva: 'radar' }, ...o })[0].title;
+  assert.equal(leg({ rainModel: true }), '🌧️ Chuva prevista');
+  assert.equal(leg({}), '🌧️ Radar de chuva');
+});
+
+test('animação por satélite: desligada a meio do arranque não fica a correr, e escondida não descarrega', async () => {
+  const { RasterLoop } = await import('../js/ui/radar.js');
+  const layers = new Map();
+  const map = {
+    addSource() {}, removeSource() {}, getSource: () => true, addLayer: (l) => layers.set(l.id, { visibility: 'visible' }), removeLayer: (id) => layers.delete(id),
+    getLayer: (id) => layers.get(id), setPaintProperty() {}, setLayoutProperty: (id, k, v) => { layers.get(id)[k] = v; },
+  };
+  let entrega;
+  const loop = new RasterLoop(map, { prefix: 'x', interval: 1e6, loadFrames: () => new Promise((r) => { entrega = () => r([{ tiles: 'a', time: 1 }, { tiles: 'b', time: 2 }]); }) });
+  const todas = (v) => layers.size === 2 && [...layers.values()].every((l) => l.visibility === v);
+  let p = loop.start();
+  loop.stop();
+  entrega(); await p;
+  assert.ok(!loop.timer && todas('none'));
+  await loop.start(); // volta a ligar, já com as imagens
+  assert.ok(loop.timer && todas('visible'));
+  loop.stop();
+  assert.ok(!loop.timer && todas('none'));
+  // desligada e ligada outra vez durante o arranque: fica a correr
+  loop.loadedAt = 0;
+  p = loop.start(); loop.stop(); loop.start(); entrega(); await p;
+  assert.ok(loop.timer && todas('visible'));
+  loop.stop();
+  // se a fonte falhar, pode voltar a ser ligada
+  loop.loadedAt = 0;
+  loop.loadFrames = async () => { throw new Error('fora do ar'); };
+  await assert.rejects(loop.start(), /fora do ar/);
+  assert.equal(loop.wanted, false);
 });

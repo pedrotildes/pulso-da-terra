@@ -53,6 +53,8 @@ test('categorias: previsão (só modelo), tempo (agora em Portugal), análise (o
   assert.equal(categoriaFor({ kind: 'mapa', on: new Set(['ondulacao']), waveGrid: true }), 'previsao');
   assert.equal(categoriaFor({ kind: 'mapa', ctx: { nuvens: true }, forecast: true }), 'previsao'); // nebulosidade do GFS
   assert.equal(categoriaFor({ kind: 'mapa', ctx: { nuvens: true } }), 'analise'); // satélite
+  assert.equal(categoriaFor({ kind: 'mapa', ctx: { chuva: true }, rainModel: true, center: { lat: 39.5, lng: -8 }, zoom: 6 }), 'previsao'); // chuva do GFS
+  assert.equal(fontesLinha(fontesFor({ ctx: { chuva: true }, rainModel: true })), 'NOAA GFS; NASA Blue Marble; © OpenStreetMap');
   assert.equal(categoriaFor({ kind: 'mapa', ctx: { temp: true } }), 'previsao'); // temperatura do ar (GFS)
   assert.equal(fontesLinha(fontesFor({ ctx: { temp: true } })), 'NOAA GFS; NASA Blue Marble; © OpenStreetMap');
   assert.equal(categoriaFor({ kind: 'mapa', ctx: { chuva: true }, center: { lat: 39.5, lng: -8 }, zoom: 6 }), 'tempo');

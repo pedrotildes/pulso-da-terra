@@ -233,7 +233,7 @@ function explainStorm(ev, ctx) {
       facts.push(['Deslocação', `${dir}, ${nf(dist / hours)} km/h`]);
     }
   }
-  const rain = ctx.meteo?.r ? ctx.meteo.rain(lat, lon) : NaN;
+  const rain = ctx.meteo?.rainGrid ? ctx.meteo.rain(lat, lon) : NaN;
   if (rain >= 0.5) P.push(`O modelo GFS da NOAA prevê cerca de **${nf(rain, 1)} mm de chuva por hora** junto ao centro (1 mm = 1 litro por metro quadrado). Liga a camada «Chuva» para ver as bandas de chuva.`);
   if (kmh != null) {
     P.push(`Ventos máximos registados: **${nf(kmh)} km/h** (${nf(ev.mag)} nós) — ${cat} na [[escala Saffir-Simpson]].${kmh >= 119 ? ` Nesta bacia, a partir de 119 km/h chama-se ${forte}.` : ''}`);
@@ -300,7 +300,7 @@ function explainFlood(ev, ctx) {
   } else {
     P.push('Nas latitudes médias, as cheias resultam sobretudo de depressões e [[frente fria|frentes]] que trazem chuva persistente, por vezes alimentadas por um [[rio atmosférico]] — um corredor de humidade vindo dos trópicos.');
   }
-  const rain = ctx.meteo?.r ? ctx.meteo.rain(lat, ev.lon) : NaN;
+  const rain = ctx.meteo?.rainGrid ? ctx.meteo.rain(lat, ev.lon) : NaN;
   if (rain >= 0.3) P.push(`Neste momento, o modelo GFS da NOAA prevê cerca de **${nf(rain, 1)} mm de chuva por hora** aqui.`);
   P.push('A cheia acontece quando chove mais depressa do que o solo consegue absorver e os rios conseguem escoar. Um [[solo saturado]] por chuvas anteriores, encostas sem vegetação e cidades impermeabilizadas (alcatrão e betão) agravam o problema.');
   const d = ctx.now?.weather?.daily;
