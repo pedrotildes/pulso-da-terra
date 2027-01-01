@@ -22,7 +22,7 @@ import { haversineKm } from './lib/geo.js';
 import { createMap, startSpin } from './ui/map.js';
 import {
   setupLayers, setVisible, setPlatesVisible, setCategoryData, setFireDays, setSelection, setFeltRings, setArea,
-  setNearCircle, StormMarkers, PulseMarkers, INTERACTIVE, onNearSide, setHistory, setContextVisible, setPressureData, setIsotherm, setWindArrows, setStreamlines, refreshWindField, refreshCloudField, refreshRainField, setTemperature, setTempFill, setWindFill, setWaveFill, setWaveLines, refreshWaveField,
+  setNearCircle, StormMarkers, PulseMarkers, INTERACTIVE, onNearSide, setHistory, setAlerts, setContextVisible, setPressureData, setIsotherm, setWindArrows, setStreamlines, refreshWindField, refreshCloudField, refreshRainField, setTemperature, setTempFill, setWindFill, setWaveFill, setWaveLines, refreshWaveField,
 } from './ui/layers.js';
 import { renderSidebar, updateSidebar } from './ui/sidebar.js';
 import { renderEventPanel, nowHTML, renderNearPanel, historyHTML } from './ui/panel.js';
@@ -36,6 +36,8 @@ import { StoryPlayer, storiesDrawerHTML } from './ui/story.js';
 import { readHash, buildHash, writeHash, copyLink } from './ui/share.js';
 import { buildToday, todayHTML, todayText, todayPNG } from './ui/today.js';
 import { getItem, setItem } from './lib/store.js';
+import { significant, headline, SeenAlerts } from './lib/alerts.js';
+import { bannerHTML, alertsHTML } from './ui/alerts.js';
 import { registerWindFieldProtocol, setFieldGrid } from './ui/windfield.js';
 import { registerCloudProtocols, cloudFrames, setCloudGrid } from './ui/clouds.js';
 import { registerTempFieldProtocol, setTempGrid } from './ui/tempfield.js';
@@ -111,6 +113,7 @@ async function loadSet(cats, fn, tag) {
     toast(`⚠️ ${err.message}. As outras camadas continuam a funcionar.`);
   }
   render();
+  checkAlerts();
 }
 
 const loaders = {
@@ -683,6 +686,7 @@ function render() {
   }
   storms.update(visibleEvents('tempestade'), state.cursor, state.on.has('tempestade'));
   pulses.update(visibleEvents('sismo'), state.cursor, state.on.has('sismo'));
+  setAlerts(map, significant(Object.fromEntries([...state.on].map((c) => [c, visibleEvents(c)])), state.cursor));
   setFireDays(map, state.cursor);
   timeline.setForecastAvailable(!!fc.index && (forecastMeteo() || forecastWaves()));
   setPlatesVisible(map, state.plates);
@@ -865,6 +869,54 @@ async function nearMe(preset) {
   map.flyTo({ center: [lon, lat], zoom: 5.4, padding: pad, speed: 1.2 });
   const now = await loadPointNow(lat, lon).catch(() => null);
   if (state.selected?.id === 'near' && $('now-box')) $('now-box').innerHTML = nowHTML(now, '🌤️ Agora aqui');
+}
+
+// ───────────── Alertas de fenómenos significativos ─────────────
+const seenAlerts = new SeenAlerts(() => getItem('pulso-alertas-vistos'), (v) => setItem('pulso-alertas-vistos', v));
+const currentAlerts = () => significant(state.events);
+let bannerAlert = null;
+
+/** Atualiza o número no 🔔 e mostra o aviso se houver algo que este aparelho ainda não viu. */
+function checkAlerts() {
+  const novos = seenAlerts.unseen(currentAlerts());
+  const n = $('alert-n');
+  n.textContent = novos.length;
+  n.hidden = !novos.length;
+  $('btn-alerts').setAttribute('aria-label', novos.length ? `Alertas: ${novos.length} por ver` : 'Alertas');
+  const a = headline(novos);
+  if (!a) { bannerAlert = null; $('alerta').hidden = true; return; }
+  if (!checkAlerts.ready) return;
+  if (bannerAlert?.key === a.key && !$('alerta').hidden) return;
+  bannerAlert = a;
+  $('alerta').className = `l${a.level}`;
+  $('alerta').innerHTML = bannerHTML(a, novos.length - 1);
+  $('alerta').hidden = false;
+}
+
+function markAlertsSeen(alerts) {
+  seenAlerts.mark(alerts);
+  bannerAlert = null;
+  $('alerta').hidden = true;
+  checkAlerts();
+}
+
+/** Abre um fenómeno significativo, garantindo que está dentro da janela de tempo do mapa. */
+function openAlert(id) {
+  const ev = state.byId.get(id);
+  if (!ev) return;
+  if (timeline.mode === 'forecast' || !timeline.isLive || !inWindow(ev, state.start, state.cursor)) timeline.setRange(inWindow(ev, Date.now() - 7 * DAY, Date.now()) ? '7d' : '30d');
+  openEventById(id);
+}
+
+async function openAlerts() {
+  openDrawer('<h2>🔔 Fenómenos significativos</h2><p class="muted">A juntar os dados…</p><div class="loading-line"></div>');
+  await Promise.allSettled([bootLoads.sismo, bootLoads.eonet, bootLoads.gdacs]);
+  if ($('drawer').hidden) return;
+  const alerts = currentAlerts();
+  const novos = new Set(seenAlerts.unseen(alerts).map((a) => a.key));
+  const falta = ['sismo', 'tempestade', 'cheia', 'incendio', 'vulcao', 'seca'].filter((c) => state.status[c] === 'error').map((c) => CATS[c].nome.toLowerCase());
+  $('drawer-body').innerHTML = alertsHTML(alerts, novos, falta);
+  markAlertsSeen(alerts);
 }
 
 // ───────────── Hoje no planeta ─────────────
@@ -1073,9 +1125,18 @@ async function boot() {
   $('btn-glossary').addEventListener('click', () => openDrawer(glossaryDrawerHTML()));
   $('btn-stories').addEventListener('click', () => openDrawer(storiesDrawerHTML()));
   $('btn-today').addEventListener('click', openToday);
+  $('btn-alerts').addEventListener('click', openAlerts);
+  $('alerta').addEventListener('click', (e) => {
+    const what = e.target.closest('[data-al]')?.dataset.al;
+    if (what === 'lista') openAlerts();
+    else if (what === 'fechar') markAlertsSeen(currentAlerts());
+    else if (what === 'ver' && bannerAlert) { const a = bannerAlert; markAlertsSeen([a]); openAlert(a.ev.id); }
+  });
   $('drawer-body').addEventListener('click', async (e) => {
     const st = e.target.closest('[data-story]');
     if (st) { $('drawer').hidden = true; player.start(st.dataset.story); return; }
+    const al = e.target.closest('[data-alert]');
+    if (al) { $('drawer').hidden = true; openAlert(al.dataset.alert); return; }
     const ev = e.target.closest('[data-ev]');
     if (ev) { $('drawer').hidden = true; select(state.byId.get(ev.dataset.ev)); return; }
     const td = e.target.closest('[data-today]');
@@ -1178,7 +1239,17 @@ async function boot() {
   bootLoads.sismo.then(() => loader(null, true));
   loadForecastIndex();
   applyInitialHash();
-  setInterval(() => loaders.sismo(), 5 * 60e3);
+  // O aviso só aparece depois de todas as fontes responderem, para mostrar primeiro o mais grave
+  Promise.allSettled(Object.values(bootLoads)).then(() => { checkAlerts.ready = true; checkAlerts(); });
+  const last = { sismo: Date.now(), resto: Date.now() };
+  const refresh = () => {
+    if (document.hidden) return; // ao voltar à app atualiza logo
+    const now = Date.now();
+    if (now - last.sismo >= 5 * 60e3) { last.sismo = now; loaders.sismo(); }
+    if (now - last.resto >= 31 * 60e3) { last.resto = now; loaders.eonet(); loaders.gdacs(); } // a memória dos dados dura até 30 min
+  };
+  setInterval(refresh, 30e3);
+  document.addEventListener('visibilitychange', refresh);
 }
 
 boot();

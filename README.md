@@ -53,6 +53,7 @@ Cloudflare Pages…). Não há chaves de API nem servidor próprio.
 | **Temperatura do mar** — imagem de satélite da NASA e a linha dos 26,5 °C (mínimo para nascer um ciclone), ou as **anomalias** face ao normal | `js/ui/layers.js` |
 | **Histórias guiadas** — 6 percursos para a aula: Anel de Fogo, Açores, ciclones, queimadas em África, o tempo em Portugal, ondas da Nazaré | `js/stories.js`, `js/ui/story.js` |
 | **Links partilháveis** — o endereço guarda a vista, as camadas, o evento aberto ou o passo da história («🔗 Copiar link») | `js/ui/share.js` |
+| **Alertas 🔔** — assinala no mapa e avisa, com a app aberta, dos fenómenos significativos dos últimos 7 dias (sismos M ≥ 6, ciclones com força de furacão, alertas laranja e vermelhos do GDACS); guarda no aparelho o que já foi visto | `js/lib/alerts.js`, `js/ui/alerts.js` |
 | **Hoje no planeta** — resumo das últimas 24 h com curiosidade do dia; copia o texto ou descarrega imagem 1080×1350 | `js/ui/today.js` |
 
 ## Fontes de dados (todas gratuitas, sem chave)

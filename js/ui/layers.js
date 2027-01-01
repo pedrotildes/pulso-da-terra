@@ -3,6 +3,7 @@ import { URLS } from '../config.js';
 import { BOUNDARY } from '../explain/tectonics.js';
 import { splitAtAntimeridian, circlePolygon, haversineKm } from '../lib/geo.js';
 import { feltRadiiKm } from '../lib/impact.js';
+import { ALERT_DAYS, MAG_MIN } from '../lib/alerts.js';
 import { windColorExpr } from './windcolors.js';
 import { fieldTiles } from './windfield.js';
 import { cloudFieldTiles } from './clouds.js';
@@ -54,7 +55,7 @@ export const CONTEXT_LAYERS = {
   nuvens: { _: [] }, // satélite: animação própria; previsão: 'cloud-field' (main.js escolhe conforme a linha do tempo)
 };
 
-export const INTERACTIVE = ['pcenters', 'sismo', 'holo', 'vulcao', 'storm-pts', 'storm-track', 'incendio', 'cheia', 'seca', 'calor-field', 'calor-wave', 'ar', 'ondulacao'];
+export const INTERACTIVE = ['alerta-nome', 'pcenters', 'sismo', 'holo', 'vulcao', 'storm-pts', 'storm-track', 'incendio', 'cheia', 'seca', 'calor-field', 'calor-wave', 'ar', 'ondulacao'];
 
 const ALERT_COLOR = ['match', ['get', 'alert'], 'red', '#ff4d6d', 'orange', '#ff9f43', '#4f8cff'];
 
@@ -101,7 +102,7 @@ const z = (lo, hi) => ['interpolate', ['exponential', 1.5], ['zoom'], 1, lo, 7, 
 export function setupLayers(map, { plates, volcanoesGJ }) {
   addImages(map);
   const src = (id, data = EMPTY) => map.addSource(id, { type: 'geojson', data });
-  ['sismo', 'vulcao', 'storm-track', 'storm-pts', 'incendio', 'cheia', 'seca', 'calor', 'ar', 'ondulacao', 'sel', 'rings', 'area', 'near', 'hist', 'isobars', 'pcenters', 'wind', 'sst-iso', 'stream', 'wavelines', 'temp-iso'].forEach((s) => src(`src-${s}`));
+  ['sismo', 'vulcao', 'storm-track', 'storm-pts', 'incendio', 'cheia', 'seca', 'calor', 'ar', 'ondulacao', 'sel', 'rings', 'area', 'near', 'hist', 'alerta', 'isobars', 'pcenters', 'wind', 'sst-iso', 'stream', 'wavelines', 'temp-iso'].forEach((s) => src(`src-${s}`));
   src('src-holo', volcanoesGJ);
   src('src-plates', plates.lines);
   const dayA = new Date(Date.now() - 86400e3).toISOString().slice(0, 10);
@@ -271,6 +272,15 @@ export function setupLayers(map, { plates, volcanoesGJ }) {
     'circle-opacity': ['interpolate', ['linear'], ['get', 'age'], 0, 1, 24, 0.9, 168, 0.65, 720, 0.4],
     'circle-stroke-color': 'rgba(255,255,255,0.65)', 'circle-stroke-width': ['interpolate', ['linear'], ['get', 'mag'], 2.5, 0.3, 6, 1.2],
   } });
+  // Fenómenos significativos (ver lib/alerts.js): anel e etiqueta sempre visíveis
+  add({ id: 'alerta-anel', type: 'circle', source: 'src-alerta', paint: {
+    'circle-radius': ['interpolate', ['linear'], ['zoom'], 1, ['+', 6, ['*', 0.75, ['get', 'r']]], 7, ['+', 8, ['*', 1.8, ['get', 'r']]]],
+    'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': ['case', ['==', ['get', 'level'], 3], '#ff4d6d', '#ffd166'], 'circle-stroke-width': 2.2,
+  } });
+  add({ id: 'alerta-nome', type: 'symbol', source: 'src-alerta', layout: {
+    'symbol-sort-key': ['-', ['get', 'level']], 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': z(12, 15), 'text-anchor': 'left', 'text-justify': 'left',
+    'text-offset': ['interpolate', ['linear'], ['get', 'r'], 8, ['literal', [1.8, 0]], 15, ['literal', [2.3, 0]], 30, ['literal', [3.4, 0]]], 'text-allow-overlap': true, 'text-line-height': 1.1,
+  }, paint: { 'text-color': '#ffffff', 'text-halo-color': ['case', ['==', ['get', 'level'], 3], '#8f1230', '#5c3a00'], 'text-halo-width': 1.8 } });
   // Sismos históricos da região selecionada
   add({ id: 'hist-ring', type: 'circle', source: 'src-hist', paint: {
     'circle-radius': ['interpolate', ['exponential', 1.6], ['get', 'mag'], 5.5, 7, 7, 14, 9, 26],
@@ -391,7 +401,7 @@ export class PulseMarkers {
     this.markers.forEach((m) => m.remove());
     this.markers = [];
     if (!visible) return;
-    const recent = quakes.filter((q) => cursor - q.time < 24 * 3600e3 && q.time <= cursor && q.mag >= 4.5)
+    const recent = quakes.filter((q) => q.time <= cursor && ((cursor - q.time < 24 * 3600e3 && q.mag >= 4.5) || (cursor - q.time < ALERT_DAYS * 24 * 3600e3 && q.mag >= MAG_MIN)))
       .sort((a, b) => b.mag - a.mag).slice(0, 25);
     for (const q of recent) {
       const el = document.createElement('div');
@@ -428,6 +438,12 @@ export function setArea(map, geojson, color) {
 
 export function setNearCircle(map, lat, lon, km) {
   map.getSource('src-near').setData(lat == null ? EMPTY : fc([{ type: 'Feature', properties: {}, geometry: circlePolygon(lat, lon, km) }]));
+}
+
+/** Assinala os fenómenos significativos (lista de lib/alerts.js). */
+export function setAlerts(map, alerts) {
+  const r = (m) => [[2.5, 2.2], [5, 6], [7, 15], [9, 30]].reduce((a, [x, v], i, t) => (m >= x && t[i + 1] ? v + ((t[i + 1][1] - v) * (Math.min(m, t[i + 1][0]) - x)) / (t[i + 1][0] - x) : a), 6);
+  map.getSource('src-alerta')?.setData(fc(alerts.map((a) => pt({ ...a.ev, lat: a.lat ?? a.ev.lat, lon: a.lon ?? a.ev.lon }, { label: a.label, level: a.level, r: a.ev.cat === 'sismo' ? r(a.ev.mag) : 12 }))));
 }
 
 export function setHistory(map, quakes) {

@@ -113,6 +113,7 @@
   <div id="toolbar" role="toolbar" aria-label="Ferramentas">
     <button type="button" id="btn-near" title="Centrar na minha localização"><span>📍</span> Perto de mim</button>
     <button type="button" id="btn-stories" title="Histórias guiadas para a aula"><span>🧭</span> Histórias</button>
+    <button type="button" id="btn-alerts" title="Fenómenos significativos dos últimos 7 dias" aria-label="Alertas"><span>🔔</span> Alertas<b id="alert-n" hidden></b></button>
     <button type="button" id="btn-today" title="Resumo das últimas 24 horas"><span>📰</span> Hoje</button>
     <button type="button" id="btn-glossary" title="Abrir o glossário"><span>📖</span> Glossário</button>
     <button type="button" id="btn-capture" title="Preparar imagem para partilhar"><span>📷</span> Captura</button>
@@ -176,6 +177,7 @@
     </div>
   </div>
 
+  <div id="alerta" role="alert" hidden></div>
   <div id="toast" role="status" hidden></div>
 
   <script src="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js"></script>
