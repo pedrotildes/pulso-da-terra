@@ -343,6 +343,9 @@ body.story-on #legend { display: none; }
 #alerta.l3, .al-row.l3 { --al: #ff4d6d; }
 #alerta[hidden] { display: none; }
 body.story-on #alerta { display: none; }
+/* Com o painel aberto, o aviso fica entre o menu e o painel, para não lhe tapar o título */
+@media (min-width: 761px) { body.panel-open #alerta { left: 262px; right: 450px; transform: none; width: fit-content; max-width: none; margin: 0 auto; animation: none; } }
+@media (min-width: 761px) and (max-width: 1060px) { body.panel-open #alerta { display: none; } } /* sem espaço: fica o número no 🔔 */
 .al-ico { font-size: 26px; }
 .al-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 14.5px; }
 .al-txt span { font-size: 12.5px; color: #b8c6da; }

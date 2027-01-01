@@ -1,6 +1,6 @@
 // Motor de explicações "Porquê aqui?" — regras geográficas simples, em português de Portugal.
 // Os textos usam [[termo]] / [[termo|texto]] para ligar ao glossário e **negrito**.
-import { nearestBoundary, plateName, regionFor, BOUNDARY } from './tectonics.js';
+import { nearestBoundary, subductionFor, boundaryName, plateName, regionFor, BOUNDARY } from './tectonics.js';
 import { haversineKm } from '../lib/geo.js';
 import { fmtDateTime, fmtDate } from '../lib/time.js';
 import { normalForDate } from '../lib/heat.js';
@@ -48,6 +48,11 @@ function velocityWords(vel) {
   return `cerca de ${nf(r, 1)} vezes mais depressa do que crescem as unhas`;
 }
 
+function speedText(vel) {
+  if (!(vel > 0)) return [];
+  return [`Neste troço, as placas movem-se cerca de **${nf(vel)} mm por ano** uma em relação à outra — ${velocityWords(vel)}. Parece pouco, mas ao fim de 100 anos são ${nf(vel / 10)} metros de deslocamento acumulado.`];
+}
+
 function explainQuake(ev, ctx) {
   const P = [];
   const facts = [];
@@ -55,29 +60,42 @@ function explainQuake(ev, ctx) {
   const depth = Math.max(0, ev.depth ?? 0);
   const nb = ctx.plates ? nearestBoundary(ev.lat, ev.lon, ctx.plates) : null;
   const region = regionFor(ev.lat, ev.lon);
+  // Os sismos fundos acontecem dentro da placa que mergulha: a fronteira mais próxima à superfície pode não ter nada a ver.
+  const deep = depth >= 70;
+  const slab = deep && ctx.plates ? subductionFor(ev.lat, ev.lon, depth, ctx.plates) : null;
   const near = nb && nb.distKm <= 400;
   let headline;
 
-  if (near) {
-    headline = `Sismo junto a uma ${nb.info.nome}`;
+  if (slab?.sub) {
+    headline = depth < 300 ? 'Sismo numa zona de subducção' : 'Sismo profundo numa zona de subducção';
+    P.push(`A causa mais provável é a **${plateName(slab.sub)}**, que mergulha por baixo da **${plateName(slab.over)}** numa [[zona de subducção]]. ${slab.distKm >= 50
+      ? `Começa a descer numa fossa a cerca de ${km(slab.distKm)} do [[epicentro]] e, quando chega por baixo desta região, já vai muito fundo.` : 'Por baixo desta região, já vai muito fundo.'}`);
+  } else if (deep) {
+    headline = 'Sismo num resto de placa a afundar-se';
+    P.push(slab?.text ?? 'A esta profundidade, o [[manto]] é quente demais para se partir: os sismos só acontecem dentro de pedaços frios de [[placa tectónica|placas]] que se afundaram. O modelo de placas da app não mostra aqui uma [[zona de subducção]] ativa, por isso a explicação mais provável é um resto de uma placa antiga.');
+  } else if (near) {
+    headline = `Sismo junto a ${boundaryName(nb.info)}`;
     P.push(`O [[epicentro]] fica a cerca de ${km(nb.distKm)} da fronteira entre a **${plateName(nb.a)}** e a **${plateName(nb.b)}**, uma fronteira ${nb.info.tipo}. ${TYPE_TEXT[nb.cls]}`);
-    if (nb.vel > 0) P.push(`Neste troço, as placas movem-se cerca de **${nf(nb.vel)} mm por ano** uma em relação à outra — ${velocityWords(nb.vel)}. Parece pouco, mas ao fim de 100 anos são ${nf(nb.vel / 10)} metros de deslocamento acumulado.`);
+    P.push(...speedText(nb.vel));
   } else {
     headline = 'Sismo no interior de uma placa';
-    P.push(`Este sismo aconteceu no interior de uma [[placa tectónica]]${nb ? `: a fronteira mais próxima (uma ${nb.info.nome}) fica a cerca de ${km(nb.distKm)}` : ''}. Mesmo longe das fronteiras, a crosta acumula tensões transmitidas pelo movimento das placas e liberta-as em falhas antigas. Estes sismos são menos frequentes, mas podem surpreender.`);
+    P.push(`Este sismo aconteceu no interior de uma [[placa tectónica]]${nb ? `: a fronteira mais próxima (${boundaryName(nb.info)}) fica a cerca de ${km(nb.distKm)}` : ''}. Mesmo longe das fronteiras, a crosta acumula tensões transmitidas pelo movimento das placas e liberta-as em falhas antigas. Estes sismos são menos frequentes, mas podem surpreender.`);
   }
 
   if (depth < 70) {
     P.push(`O [[hipocentro]] ficou a **${nf(depth)} km** de profundidade: é um sismo superficial, o tipo que mais se sente à superfície e que mais estragos pode causar.`);
   } else if (depth < 300) {
-    P.push(`O [[hipocentro]] ficou a **${nf(depth)} km** de profundidade (sismo intermédio). A esta profundidade, os sismos acontecem quase sempre dentro da placa que mergulha numa [[zona de subducção]].`);
+    P.push(`O [[hipocentro]] ficou a **${nf(depth)} km** de profundidade (sismo intermédio), dentro da placa que se afunda. À medida que desce, a placa dobra-se, é esticada pelo próprio peso e aquece, libertando água das suas rochas. Por isso parte-se por dentro.`);
   } else {
-    P.push(`O [[hipocentro]] ficou a **${nf(depth)} km** de profundidade — um sismo profundo! Só acontecem em zonas de subducção, ao longo da placa que mergulha no [[manto]] (a [[zona de Wadati-Benioff]]). Como as ondas têm de atravessar muita rocha, sentem-se menos à superfície.`);
+    P.push(`O [[hipocentro]] ficou a **${nf(depth)} km** de profundidade — um sismo profundo! A placa que se afunda continua fria e rígida, enquanto o [[manto]] à volta é muito quente e flui. Por isso ainda se parte a centenas de quilómetros de profundidade, ao longo da [[zona de Wadati-Benioff]].`);
   }
+  if (slab?.vel > 0) P.push(...speedText(slab.vel));
 
   if (region) P.push(`📍 **${region.nome}.** ${region.text}`);
 
-  P.push(`Com [[magnitude]] ${nf(M, 1)}, é um sismo ${magnitudeWords(M)}. Cada ponto a mais na escala corresponde a cerca de 32 vezes mais energia.`);
+  P.push(`Com [[magnitude]] ${nf(M, 1)}, é um sismo ${deep
+    ? `${magnitudeWords(M).split(' — ')[0]}. Como foi fundo, abala menos a superfície do que um sismo superficial com a mesma magnitude, mas pode sentir-se mais longe`
+    : magnitudeWords(M)}. Cada ponto a mais na escala corresponde a cerca de 32 vezes mais energia.`);
 
   if (ctx.quakes?.length) {
     const after = ctx.quakes.filter((q) => q.id !== ev.id && q.time > ev.time && (q.mag ?? 0) <= M &&
@@ -89,7 +107,11 @@ function explainQuake(ev, ctx) {
   facts.push(['Magnitude', `${nf(M, 1)}${ev.extra?.magType ? ` (${ev.extra.magType})` : ''}`]);
   facts.push(['Profundidade', `${nf(depth, 1)} km`]);
   facts.push(['Data e hora', fmtDateTime(ev.time)]);
-  if (nb) {
+  if (slab?.sub) {
+    facts.push(['Placa que mergulha', plateName(slab.sub)], ['Por baixo da', plateName(slab.over)]);
+    if (slab.distKm >= 50) facts.push(['Distância à fossa', km(slab.distKm)]);
+    if (slab.vel > 0) facts.push(['Velocidade relativa', `${nf(slab.vel)} mm/ano`]);
+  } else if (nb && !deep) {
     facts.push(['Fronteira mais próxima', `${nb.info.nome} (${km(nb.distKm)})`]);
     facts.push(['Placas', `${plateName(nb.a)} · ${plateName(nb.b)}`]);
     if (nb.vel > 0) facts.push(['Velocidade relativa', `${nf(nb.vel)} mm/ano`]);
@@ -156,7 +178,9 @@ function explainVolcano(ev, ctx) {
   } else {
     P.push('Os vulcões formam-se onde o [[magma]] consegue chegar à superfície — sobretudo nas fronteiras de placas e nos pontos quentes.');
   }
-  if (nb) P.push(`A fronteira de placas mais próxima é uma ${nb.info.nome}, a cerca de ${km(nb.distKm)} (entre a ${plateName(nb.a)} e a ${plateName(nb.b)}).`);
+  const slab = kind === 'sub' && ctx.plates ? subductionFor(ev.lat, ev.lon, 110, ctx.plates) : null; // por baixo dos vulcões, a placa vai a uns 110 km
+  if (slab?.sub) P.push(`Aqui é a **${plateName(slab.sub)}** que mergulha por baixo da **${plateName(slab.over)}**${slab.distKm >= 50 ? `, a partir de uma fossa a cerca de ${km(slab.distKm)}` : ''}.`);
+  else if (nb) P.push(`A fronteira de placas mais próxima é ${boundaryName(nb.info)}, a cerca de ${km(nb.distKm)} (entre a ${plateName(nb.a)} e a ${plateName(nb.b)}).`);
   if (v) {
     const t = volcanoTypePT(v[4]);
     const last = v[6];

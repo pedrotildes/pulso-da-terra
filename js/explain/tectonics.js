@@ -22,6 +22,9 @@ export const PLATE_PT = {
   GP: 'das Galápagos', MO: 'de Maoke', FT: 'de Futuna', NI: 'de Niuafo\'ou', CR: 'Conway Reef', BR: 'Balmoral Reef',
 };
 
+/** «um rifte continental», «uma zona de subducção» */
+export const boundaryName = (info) => `${/^rifte/.test(info.nome) ? 'um' : 'uma'} ${info.nome}`;
+
 export const plateName = (code) => `placa ${PLATE_PT[code] ?? code}`;
 
 /**
@@ -45,6 +48,53 @@ export function nearestBoundary(lat, lon, plates, maxDeg = 25) {
   const cls = plates.classes[best[4]];
   const [a, b] = plates.bounds[best[6]].split(/[-/\\]/);
   return { distKm: bestD, cls, info: BOUNDARY[cls], vel: best[5], a, b, seg: best };
+}
+
+// Sismos fundos onde a fossa do modelo de placas não explica a placa que está por baixo.
+const FUNDOS = [
+  { box: [-10.5, -3.5, 121.5, 132.5], sub: 'AU', over: 'BS' }, // arco de Banda: a margem da placa Australiana dobra-se por baixo
+  { box: [20, 27.5, 92.5, 96], sub: 'IN', over: 'BU' }, // Birmânia e nordeste da Índia
+  { box: [17, 20, -72, -64], sub: 'NA', over: 'CA' }, // Hispaniola e Porto Rico
+  { box: [34.5, 39.8, 68, 76], nome: 'Hindu Kush e Pamir',
+    text: 'Debaixo do Hindu Kush e do Pamir, a colisão entre a placa Indiana e a Euroasiática empurrou pedaços de placa para o [[manto]], onde continuam a afundar-se e a partir-se. É uma das zonas do mundo com mais sismos a cerca de 200 km de profundidade.' },
+  { box: [44.8, 46.6, 25.5, 27.8], nome: 'Vrancea (Roménia)',
+    text: 'Debaixo da curva dos Cárpatos, na Roménia, pensa-se que está um resto de uma placa oceânica antiga, quase na vertical, que continua a afundar-se no [[manto]]. Foi aí o sismo de 1977 (M7,5), que causou mais de 1500 mortos, sobretudo em Bucareste.' },
+];
+
+const SEM_PLACA = new Set(['BS/SU']); // cavalgamento atrás do arco das Flores: não há placa a mergulhar
+
+const wrapLon = (d) => ((d + 540) % 360) - 180;
+/** > 0 se o ponto estiver à esquerda do troço (no sentido em que foi desenhado), < 0 à direita. */
+function sideOf(lat, lon, [lon1, lat1, lon2, lat2]) {
+  const c = Math.cos((lat * Math.PI) / 180);
+  const ax = wrapLon(lon1 - lon) * c, ay = lat1 - lat, bx = wrapLon(lon2 - lon) * c, by = lat2 - lat;
+  return ax * by - bx * ay;
+}
+
+/**
+ * Zona de subducção que explica um sismo fundo (a partir de 70 km), e não a fronteira mais próxima à superfície.
+ * No PB2002, «A\\B» é a placa A (à esquerda do troço) a mergulhar por baixo de B e «A/B» é B a mergulhar por baixo de A:
+ * o sismo tem de estar do lado da placa de cima, a uma distância da fossa compatível com a profundidade.
+ * @returns {{sub:string, over:string, distKm?:number, vel?:number} | {nome:string, text:string} | null}
+ */
+export function subductionFor(lat, lon, depth, plates) {
+  const fixo = FUNDOS.find(({ box: [a, b, c, d] }) => lat >= a && lat <= b && lon >= c && lon <= d);
+  if (fixo) return fixo;
+  const max = 500 + 1.5 * depth; // placas quase horizontais (Peru, Argentina) chegam a 700 km da fossa a 100 km de profundidade
+  const min = depth > 150 ? 0.15 * depth : 0; // nem a pique se chega tão fundo junto à fossa
+  const best = new Map();
+  for (const s of plates.segments) {
+    if (plates.classes[s[4]] !== 'SUB' || SEM_PLACA.has(plates.bounds[s[6]]) || Math.abs(s[1] - lat) > 20 || Math.abs(wrapLon(s[0] - lon)) > 60) continue;
+    const d = distToSegmentKm(lat, lon, s);
+    if (d <= max && d < (best.get(s[6])?.d ?? Infinity)) best.set(s[6], { d, s });
+  }
+  const ok = [...best.values()].filter(({ d, s }) => {
+    const overLeft = plates.bounds[s[6]].includes('/');
+    return d >= min && (d < 40 || (sideOf(lat, lon, s) > 0) === overLeft);
+  }).sort((a, b) => a.d - b.d)[0];
+  if (!ok) return null;
+  const name = plates.bounds[ok.s[6]], [a, b] = name.split(/[/\\]/);
+  return { sub: name.includes('/') ? b : a, over: name.includes('/') ? a : b, distKm: ok.d, vel: ok.s[5] };
 }
 
 /** Contexto regional para lugares emblemáticos (caixas aproximadas: [latMin, latMax, lonMin, lonMax]). */

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { explain, stormBasin, saffirSimpson, dominantPollutant, volcanoTypePT } from '../js/explain/index.js';
-import { nearestBoundary, regionFor } from '../js/explain/tectonics.js';
+import { nearestBoundary, subductionFor, regionFor } from '../js/explain/tectonics.js';
 import { GLOSSARY, termsIn, glossaryHTML, findTerm } from '../js/glossary.js';
 
 const load = (n) => JSON.parse(readFileSync(new URL(`../data/${n}.json`, import.meta.url), 'utf8'));
@@ -126,4 +126,37 @@ test('pressão: anticiclone dos Açores e depressão no hemisfério sul com rota
   const b = explain({ id: 'p', cat: 'pressao', title: 'B', lat: -50, lon: 100, mag: 968, time: Date.now(), source: 'x', extra: { kind: 'baixa' } }, ctx);
   assert.match(b.headline, /Depressão/);
   assert.match(text(b), /no sentido dos ponteiros do relógio \(hemisfério sul\)/);
+});
+
+test('sismos fundos: apontam a placa que mergulha, e não a fronteira mais próxima à superfície', () => {
+  const casos = [ // lugar, lat, lon, profundidade, placa que mergulha, placa de cima
+    ['Argentina (30/12/2026)', -24.2, -66.9, 187, 'NZ', /SA|AP/], ['Bolívia 1994', -13.8, -67.6, 631, 'NZ', /SA|AP/], ['Pucallpa, Peru', -8.4, -74.5, 150, 'NZ', /SA|AP/],
+    ['San Juan, Argentina', -31.5, -68.8, 110, 'NZ', /SA/], ['Mar de Okhotsk 2013', 54.9, 153.2, 598, 'PA', /OK/], ['Bonin 2015', 27.8, 140.5, 664, 'PA', /PS|MA/],
+    ['Fiji 2018', -18.1, -178.2, 600, 'PA', /TO|KE/], ['México 2017', 18.55, -98.5, 70, 'CO', /NA/], ['Java', -6.5, 112, 600, 'AU', /SU/],
+    ['Mar de Banda', -6.8, 129.9, 150, 'AU', /BS/], ['Birmânia', 23.5, 94.7, 98, 'IN', /BU/], ['Mar Tirreno', 39.5, 15, 300, 'AF', /EU/],
+  ];
+  for (const [nome, lat, lon, depth, sub, over] of casos) {
+    const s = subductionFor(lat, lon, depth, plates);
+    assert.equal(s?.sub, sub, nome);
+    assert.match(s.over, over, nome);
+  }
+  const t = text(explain(quake(-24.2, -66.9, 187), ctx));
+  assert.match(t, /placa de Nazca\*\*, que mergulha por baixo da/);
+  assert.doesNotMatch(t, /rifte/);
+});
+
+test('sismos fundos sem subducção ativa falam de restos de placa, e os superficiais não mudam', () => {
+  assert.match(text(explain(quake(36.5, 70.9, 200), ctx)), /Hindu Kush/);
+  assert.match(text(explain(quake(45.7, 26.6, 130), ctx)), /Cárpatos/);
+  const espanha = explain(quake(37, -3.5, 620), ctx);
+  assert.match(text(espanha), /resto de uma placa antiga/);
+  assert.match(explain(quake(38.3, 142.4, 30), ctx).headline, /^Sismo junto a uma /);
+  assert.ok(!subductionFor(64.5, -17.5, 100, plates), 'a Islândia não tem subducção');
+});
+
+test('«um rifte», «uma dorsal», e os vulcões dos Andes falam da placa de Nazca', () => {
+  for (const [lat, lon] of [[-1.5, 29.2], [-22, -65], [64, -18], [0, -25]]) assert.doesNotMatch(explain(quake(lat, lon, 10), ctx).headline + text(explain(quake(lat, lon, 10), ctx)), /uma rifte|um (dorsal|zona|falha)/);
+  const lascar = text(explain({ id: 'v', cat: 'vulcao', title: 'Láscar', lat: -23.37, lon: -67.73, time: Date.now(), source: 'EONET' }, ctx));
+  assert.match(lascar, /placa de Nazca\*\* que mergulha/);
+  assert.doesNotMatch(lascar, /rifte continental/);
 });
