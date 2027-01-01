@@ -52,7 +52,7 @@ function velocityWords(vel) {
 
 function speedText(vel) {
   if (!(vel > 0)) return [];
-  return [`Neste troço, as placas movem-se cerca de **${nf(vel)} mm por ano** uma em relação à outra — ${velocityWords(vel)}. Parece pouco, mas ao fim de 100 anos são ${nf(vel / 10)} metros de deslocamento acumulado.`];
+  return [`Neste troço, as placas movem-se cerca de **${nf(vel)} mm por ano** uma em relação à outra — ${velocityWords(vel)}. Parece pouco, mas ao fim de 100 anos ${Math.round(vel / 10) === 1 ? 'é 1 metro' : `são ${vel < 10 ? `${nf(vel * 10)} centímetros` : `${nf(vel / 10)} metros`}`} de deslocamento acumulado.`];
 }
 
 function explainQuake(ev, ctx) {

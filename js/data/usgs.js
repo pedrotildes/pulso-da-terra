@@ -1,25 +1,6 @@
 import { URLS } from '../config.js';
 import { fetchJSON } from './fetch.js';
-import { countryPT } from '../lib/countries.js';
-
-const DIR_PT = (d) => d.replace(/W/g, 'O');
-const PHRASES = [
-  [/^(\d{4}) (.+?) Earthquakes?(?: \(.*\))?$/, (_, y, n) => `Sismo de ${n}`],
-  [/^(.+?) Earthquakes?(?: \(.*\))?$/, (_, n) => `Sismo de ${n}`],
-  [/^(\d+) km ([NSEW]{1,3}) of /, (_, km, d) => `${km} km a ${DIR_PT(d)} de `],
-  [/^near the (north |south |east |west )?coast of /i, 'perto da costa de '],
-  [/^off the (north |south |east |west )?coast of /i, 'ao largo da costa de '],
-  [/^(North|South|East|West) of /, (_, d) => `a ${{ North: 'norte', South: 'sul', East: 'leste', West: 'oeste' }[d]} de `],
-  [/^Azores-Cape St\. Vincent Ridge$/, 'Crista Açores–Cabo de São Vicente'],
-  [/ region$/, ' (região)'],
-];
-/** Tradução ligeira dos locais da USGS ("12 km SSW of X" → "12 km a SSO de X"). */
-export function placePT(place = '') {
-  let s = place;
-  for (const [re, rep] of PHRASES) s = s.replace(re, rep);
-  s = countryPT(s);
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
+import { placePT } from '../lib/places.js';
 
 export function normalizeUSGS(gj) {
   return (gj?.features ?? [])
@@ -30,7 +11,7 @@ export function normalizeUSGS(gj) {
       return {
         id: `us-${f.id}`,
         cat: 'sismo',
-        title: placePT(p.place || p.title || 'Sismo'),
+        title: p.place ? placePT(p.place) : 'Local não indicado',
         lat, lon,
         depth: depth ?? 0,
         mag: p.mag,

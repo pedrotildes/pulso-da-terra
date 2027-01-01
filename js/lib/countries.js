@@ -1,5 +1,5 @@
 // Tradução para português dos nomes de países e regiões que as fontes enviam em inglês.
-const PT = {
+export const COUNTRIES = {
   'United States of America': 'Estados Unidos', 'United States': 'Estados Unidos', 'United Kingdom': 'Reino Unido',
   'Democratic Republic of the Congo': 'República Democrática do Congo', 'Central African Republic': 'República Centro-Africana',
   'Dominican Republic': 'República Dominicana', 'Bosnia and Herzegovina': 'Bósnia e Herzegovina', 'Papua New Guinea': 'Papua-Nova Guiné',
@@ -31,11 +31,20 @@ const PT = {
   Tunisia: 'Tunísia', Turkey: 'Turquia', Türkiye: 'Turquia', Turkmenistan: 'Turquemenistão', Ukraine: 'Ucrânia', Uruguay: 'Uruguai',
   Uzbekistan: 'Usbequistão', Vietnam: 'Vietname', Yemen: 'Iémen', Zambia: 'Zâmbia', Zimbabwe: 'Zimbabué',
   Alaska: 'Alasca', Hawaii: 'Havai', California: 'Califórnia', Texas: 'Texas', Nevada: 'Nevada', Oregon: 'Oregon',
+  'U.S. Virgin Islands': 'Ilhas Virgens Americanas', 'British Virgin Islands': 'Ilhas Virgens Britânicas', 'Cayman Islands': 'Ilhas Caimão',
+  'Timor Leste': 'Timor-Leste', 'Svalbard and Jan Mayen': 'Svalbard e Jan Mayen', 'Saint Helena': 'Santa Helena', Guadeloupe: 'Guadalupe', Martinique: 'Martinica',
+  'Trinidad and Tobago': 'Trindade e Tobago', 'Antigua and Barbuda': 'Antígua e Barbuda', 'Saint Eustatius and Saba': 'Santo Eustáquio e Saba',
+  'French Southern Territories': 'Terras Austrais Francesas', 'American Samoa': 'Samoa Americana', Mauritius: 'Maurícia', Micronesia: 'Micronésia',
+  'Federated States of Micronesia': 'Estados Federados da Micronésia', 'Burma (Myanmar)': 'Birmânia (Mianmar)', Myanmar: 'Mianmar',
+  'Equatorial Guinea': 'Guiné Equatorial', 'New Guinea': 'Nova Guiné', 'New Ireland': 'Nova Irlanda', 'New Britain': 'Nova Bretanha',
+  'New Mexico': 'Novo México', 'New York': 'Nova Iorque', 'New Jersey': 'Nova Jérsia', 'North Carolina': 'Carolina do Norte', 'South Carolina': 'Carolina do Sul',
+  'North Dakota': 'Dacota do Norte', 'South Dakota': 'Dacota do Sul', 'West Virginia': 'Virgínia Ocidental', Virginia: 'Virgínia', Pennsylvania: 'Pensilvânia',
+  Florida: 'Flórida', Louisiana: 'Luisiana',
 };
 
-const RE = new RegExp(`\\b(?:${Object.keys(PT).sort((a, b) => b.length - a.length).map((k) => k.replace(/[.*+?^${}()|[\]\\']/g, '\\$&')).join('|')})\\b`, 'g');
+const RE = new RegExp(`\\b(?:${Object.keys(COUNTRIES).sort((a, b) => b.length - a.length).map((k) => k.replace(/[.*+?^${}()|[\]\\']/g, '\\$&')).join('|')})\\b`, 'g');
 
 /** Substitui os nomes conhecidos (países, ilhas, dorsais) pela versão portuguesa. */
 export function countryPT(text) {
-  return text ? String(text).replace(RE, (m) => PT[m] ?? m) : text;
+  return text ? String(text).replace(RE, (m) => COUNTRIES[m] ?? m) : text;
 }

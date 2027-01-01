@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { normalizeUSGS, placePT } from '../js/data/usgs.js';
+import { normalizeUSGS } from '../js/data/usgs.js';
+import { placePT } from '../js/lib/places.js';
 import { countryPT } from '../js/lib/countries.js';
 import { normalizeEONET, OPEN_END } from '../js/data/eonet.js';
 import { normalizeGDACS } from '../js/data/gdacs.js';
@@ -27,6 +28,9 @@ test('USGS → sismos com magnitude e profundidade', () => {
   assert.equal(evs.length, 25);
   assertValid(evs);
   assert.ok(evs.every((e) => e.cat === 'sismo' && typeof e.mag === 'number' && typeof e.depth === 'number'));
+  const semLocal = structuredClone(fx('usgs').features[0]);
+  Object.assign(semLocal.properties, { place: null, title: 'M 3.4 -' });
+  assert.equal(normalizeUSGS({ features: [semLocal] })[0].title, 'Local não indicado');
 });
 
 test('EONET → tempestades com trajetória ordenada; eventos abertos não terminam', () => {
@@ -98,7 +102,57 @@ test('locais da USGS traduzidos para português', () => {
   assert.equal(placePT('East of Hokkaido, Japan'), 'A leste de Hokkaido, Japão');
   assert.equal(placePT('1994 Hokkaido Toho-oki Earthquake (1994 East off Hokkaido Earthquake)'), 'Sismo de Hokkaido Toho-oki');
   assert.equal(placePT('Mid-Atlantic Ridge'), 'Dorsal Médio-Atlântica');
-  assert.equal(placePT('off the coast of Oregon'), 'Ao largo da costa de Oregon');
+  assert.equal(placePT('off the coast of Oregon'), 'Ao largo da costa do Oregon');
+});
+
+test('regiões sísmicas da USGS: frase inteira em português, com os artigos certos', () => {
+  const casos = {
+    'southern East Pacific Rise': 'Sul da Dorsal do Pacífico Oriental',
+    'southeast Indian Ridge': 'Dorsal Sudeste Indiana',
+    'western Indian-Antarctic Ridge': 'Oeste da Dorsal Indiano-Antártica',
+    'south of the Fiji Islands': 'A sul das Ilhas Fiji',
+    'west of Macquarie Island': 'A oeste da Ilha Macquarie',
+    'South Sandwich Islands region': 'Região das Ilhas Sandwich do Sul',
+    'Izu Islands, Japan region': 'Região das Ilhas Izu, Japão',
+    'Pagan region, Northern Mariana Islands': 'Região de Pagan, Ilhas Marianas do Norte',
+    'off the west coast of northern Sumatra': 'Ao largo da costa oeste do norte de Samatra',
+    'near the east coast of Honshu, Japan': 'Perto da costa leste de Honshu, Japão',
+    'near the coast of northern Peru': 'Perto da costa do norte do Peru',
+    'Fiji region': 'Região das Fiji',
+    'Near Islands, Aleutian Islands': 'Ilhas Near, Ilhas Aleutas',
+    'Greenland Sea': 'Mar da Gronelândia',
+    'Sea of Okhotsk': 'Mar de Okhotsk',
+    'central Italy': 'Centro de Itália',
+    'Madeira Islands, Portugal region': 'Região da Madeira, Portugal',
+    'Gulf of California': 'Golfo da Califórnia',
+    'South Indian Ocean': 'Sul do Oceano Índico',
+    'southeast central Pacific Ocean': 'Centro-sudeste do Oceano Pacífico',
+    'New Ireland region, Papua New Guinea': 'Região da Nova Irlanda, Papua-Nova Guiné',
+    'Turkmenistan-Iran border region': 'Fronteira entre o Turquemenistão e o Irão',
+    'Mauritius - Reunion region': 'Região Maurícia–Reunião',
+    'east of the North Island of New Zealand': 'A leste da Ilha do Norte da Nova Zelândia',
+  };
+  for (const [en, pt] of Object.entries(casos)) assert.equal(placePT(en), pt);
+});
+
+test('sismos com nome próprio e localidades', () => {
+  const casos = {
+    '2021 South Sandwich Islands Earthquake': 'Sismo das Ilhas Sandwich do Sul',
+    'The 2014 South Napa, California Earthquake': 'Sismo de South Napa, Califórnia',
+    '2024 North of Tarzan, Texas Earthquake': 'Sismo a norte de Tarzan, Texas',
+    '2011 Great Tohoku Earthquake, Japan': 'Grande sismo de Tohoku, Japão',
+    'Ridgecrest Earthquake Sequence': 'Sequência sísmica de Ridgecrest',
+    'Elbistan earthquake, Kahramanmaras earthquake sequence': 'Sismo de Elbistan, sequência sísmica de Kahramanmaras',
+    '15km WSW of Ferndale, CA': '15 km a OSO de Ferndale, Califórnia',
+    '40 km S of Whites City, New Mexico': '40 km a S de Whites City, Novo México',
+    '12 km E of Merizo Village, Guam': '12 km a E de Merizo, Guam',
+    '3 km N of Mexico, Philippines': '3 km a N de Mexico, Filipinas',
+    '20 km W of Pedro Bay, Alaska': '20 km a O de Pedro Bay, Alasca',
+    'Near Armenia, Colombia': 'Perto de Armenia, Colômbia',
+    '': '',
+  };
+  for (const [en, pt] of Object.entries(casos)) assert.equal(placePT(en), pt);
+  assert.equal(placePT(null), '');
 });
 
 test('nomes de países em português, sem traduzir dentro de outras palavras', () => {
