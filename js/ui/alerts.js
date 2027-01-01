@@ -4,7 +4,7 @@ import { timeAgo } from '../lib/time.js';
 import { ALERT_DAYS } from '../lib/alerts.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const quando = (a, now) => (['sismo', 'tempestade'].includes(a.ev.cat) ? timeAgo(a.time, now) : `começou ${timeAgo(a.time, now)}`);
+const quando = (a, now) => a.when ?? (['sismo', 'tempestade'].includes(a.ev.cat) ? timeAgo(a.time, now) : `começou ${timeAgo(a.time, now)}`);
 
 export function bannerHTML(a, more, now = Date.now()) {
   return `<span class="al-ico">${a.icon}</span>
@@ -25,6 +25,6 @@ export function alertsHTML(alerts, newKeys, missing = [], now = Date.now()) {
     <p class="muted">Últimos ${ALERT_DAYS} dias, no mundo inteiro. Toca num para o ver no mapa.</p>
     ${missing.length ? `<p class="muted">⚠️ Sem dados de momento: ${esc(missing.join(', '))}.</p>` : ''}
     <div class="td-list">${rows || '<p>Nenhum fenómeno significativo nos últimos dias.</p>'}</div>
-    <div class="td-curio"><b>O que conta como significativo</b><p>${glossaryHTML('Sismos de [[magnitude]] 6,0 ou mais, ou com danos prováveis segundo a USGS; ciclones com força de furacão (ventos de 119 km/h ou mais); cheias, incêndios e vulcões com alerta laranja ou vermelho do GDACS; e secas com alerta vermelho.')}</p></div>
-    <p class="muted">Com a app aberta, os sismos são verificados de 5 em 5 minutos e o resto de meia em meia hora. Com a app fechada não há avisos: aparecem quando a voltares a abrir. Não substitui os avisos oficiais do IPMA e da Proteção Civil.</p>`;
+    <div class="td-curio"><b>O que conta como significativo</b><p>${glossaryHTML('Sismos de [[magnitude]] 6,0 ou mais, ou com danos prováveis segundo a USGS; ciclones com força de furacão (ventos de 119 km/h ou mais); [[ciclone extratropical|tempestades extratropicais]] com ventos de 119 km/h, rajadas de 110 km/h em terra ou de 90 km/h em Portugal, e as previstas para Portugal nos próximos 3 dias; cheias, incêndios e vulcões com alerta laranja ou vermelho do GDACS; e secas com alerta vermelho.')}</p></div>
+    <p class="muted">Com a app aberta, os sismos são verificados de 5 em 5 minutos e o resto de meia em meia hora. As tempestades extratropicais vêm do modelo da NOAA, que só é atualizado quatro vezes por dia. Com a app fechada não há avisos: aparecem quando a voltares a abrir. Não substitui os avisos oficiais do IPMA e da Proteção Civil.</p>`;
 }

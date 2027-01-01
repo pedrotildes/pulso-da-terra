@@ -2,7 +2,7 @@
 export const CATS = {
   sismo: { nome: 'Sismos', icon: '🫨', color: '#ffb547', fonte: 'USGS', live: true },
   vulcao: { nome: 'Vulcões', icon: '🌋', color: '#ff5a36', fonte: 'NASA EONET · GDACS · Smithsonian GVP' },
-  tempestade: { nome: 'Tempestades', icon: '🌀', color: '#8be9fd', fonte: 'NASA EONET (JTWC/NHC)' },
+  tempestade: { nome: 'Tempestades', icon: '🌀', color: '#8be9fd', fonte: 'NASA EONET (JTWC/NHC) · NOAA GFS' },
   incendio: { nome: 'Incêndios', icon: '🔥', color: '#ff7a1a', fonte: 'NASA FIRMS/VIIRS · EONET · GDACS' },
   cheia: { nome: 'Cheias', icon: '🌊', color: '#4f8cff', fonte: 'GDACS · NASA EONET' },
   seca: { nome: 'Secas', icon: '🏜️', color: '#d9a45b', fonte: 'GDACS (Observatório Global de Secas)' },

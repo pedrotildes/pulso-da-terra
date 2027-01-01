@@ -370,7 +370,7 @@ export class StormMarkers {
       for (const e of events) {
         const tr = (e.track ?? []).filter((p) => p.time <= cursor);
         const last = tr.at(-1);
-        if (!last) continue;
+        if (!last || (e.extra?.extratropical && last === e.track.at(-1) && cursor - last.time > 9 * 3600e3)) continue; // já se dissipou: fica só o trajeto
         keep.add(e.id);
         let m = this.markers.get(e.id);
         if (!m) {

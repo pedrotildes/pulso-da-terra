@@ -13,7 +13,12 @@ function hero(ev) {
   const s = (v, l) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`;
   switch (ev.cat) {
     case 'sismo': return s(nf(ev.mag, 1), 'magnitude') + s(`${nf(ev.depth)} km`, 'profundidade') + s(timeAgo(ev.time), 'quando');
-    case 'tempestade': return (ev.mag != null ? s(`${nf(ev.mag * 1.852)}`, 'km/h de vento') : '') + s(timeAgo(ev.track?.at(-1)?.time ?? ev.time), 'último registo');
+    case 'tempestade':
+      if (ev.extra?.extratropical) {
+        const past = ev.track.filter((p) => p.time <= Date.now()), seen = past.length ? past : ev.track;
+        return s(nf(ev.mag * 1.852), 'km/h de vento máximo') + s(nf(Math.min(...seen.map((p) => p.p))), 'hPa no centro') + s(past.length ? timeAgo(past.at(-1).time) : 'prevista', past.length ? 'último registo' : 'ainda não se formou');
+      }
+      return (ev.mag != null ? s(`${nf(ev.mag * 1.852)}`, 'km/h de vento') : '') + s(timeAgo(ev.track?.at(-1)?.time ?? ev.time), 'último registo');
     case 'calor': return s(`${ev.extra?.mean > 0 ? '+' : ''}${nf(ev.extra?.mean, 1)} °C`, 'face ao normal') + (ev.extra?.wave ? s(`${ev.extra.run} dias`, 'seguidos') : '');
     case 'ar': { const c = eaqiCategory(ev.mag); return s(nf(ev.mag), 'índice EAQI') + s(`<span style="color:${c.color}">${c.label}</span>`, 'classe'); }
     case 'pressao': return s(`${nf(ev.mag)} hPa`, 'pressão no centro') + s(ev.extra?.kind === 'alta' ? 'Alta' : 'Baixa', 'tipo');

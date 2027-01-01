@@ -103,7 +103,7 @@ export function legendBlocks({ on, plates, ctx = {}, mode = {}, rainTime = null,
   if (on.has('incendio')) B.push({ title: '🔥 Incêndios', text: 'Pontos laranja: focos de calor vistos por satélite (VIIRS) · 🔥 = incêndios reportados', simple: true });
   // Só nas imagens: no ecrã reconhecem-se pelos ícones do menu
   if (on.has('vulcao')) B.push({ title: '🌋 Vulcões', text: 'Triângulos = vulcões ativos ou em erupção', figOnly: true, simple: true });
-  if (on.has('tempestade')) B.push({ title: '🌀 Ciclones tropicais', text: 'Pontos = trajeto · cor = força do vento', figOnly: true, simple: true });
+  if (on.has('tempestade')) B.push({ title: '🌀 Ciclones e tempestades', text: 'Pontos = trajeto · cor = força do vento', figOnly: true, simple: true });
   if (on.has('cheia')) B.push({ title: '🌊 Cheias', text: 'Cheias em curso (GDACS)', figOnly: true, simple: true });
   if (on.has('seca')) B.push({ title: '🏜️ Secas', text: 'Secas em curso (GDACS)', figOnly: true, simple: true });
   return B;

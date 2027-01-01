@@ -55,12 +55,12 @@ export function localFor(lat, lon) {
 }
 
 /** As fontes dos dados que aparecem na imagem (nomes da lista da isoline; nunca o nome da app). */
-export function fontesFor({ on = new Set(), plates = false, ctx = {}, mode = {}, meteoCoarse = false, waveGrid = false, hist = false, forecast = false, rainModel = false }) {
+export function fontesFor({ on = new Set(), plates = false, ctx = {}, mode = {}, meteoCoarse = false, waveGrid = false, hist = false, forecast = false, rainModel = false, extratropical = false }) {
   const L = [];
   const add = (...s) => s.forEach((x) => { if (!L.includes(x)) L.push(x); });
   if (on.has('sismo') || hist) add('USGS');
   if (on.has('vulcao')) add('NASA EONET', 'GDACS', 'Smithsonian Global Volcanism Program');
-  if (on.has('tempestade')) add('NASA EONET');
+  if (on.has('tempestade')) add('NASA EONET', ...(extratropical ? ['NOAA GFS'] : []));
   if (on.has('incendio')) add('NASA FIRMS', 'NASA EONET', 'GDACS');
   if (on.has('cheia')) add('GDACS', 'NASA EONET');
   if (on.has('seca')) add('GDACS', 'Copernicus GDO');
@@ -212,7 +212,7 @@ export function descreverDados(x) {
   const P = [];
   if (on.has('sismo')) P.push(`Sismos de magnitude 2,5 ou mais · ${x.rangeLabel}`);
   if (on.has('incendio')) P.push('Focos de incêndio vistos por satélite');
-  if (on.has('tempestade')) P.push('Ciclones tropicais ativos');
+  if (on.has('tempestade')) P.push(x.extratropical ? 'Ciclones e grandes tempestades' : 'Ciclones tropicais ativos');
   if (on.has('ondulacao')) P.push('Altura das ondas');
   if (ctx.pressao && ctx.vento) P.push('Pressão e vento');
   else if (ctx.pressao) P.push('Pressão ao nível do mar');
@@ -314,7 +314,7 @@ function textoMapa(x) {
   }
   if (x.on.includes('sismo') && Number.isFinite(x.counts?.sismo)) L.push(`🫨 ${x.counts.sismo} sismos de magnitude 2,5 ou mais registados pelo USGS nos ${x.rangeLabel}.`);
   if (x.on.includes('vulcao')) L.push('🌋 Os vulcões ativos ou em erupção.');
-  if (x.on.includes('tempestade')) L.push('🌀 Os ciclones tropicais ativos e os seus trajetos.');
+  if (x.on.includes('tempestade')) L.push(x.extratropical ? '🌀 Os ciclones e as grandes tempestades, com os seus trajetos.' : '🌀 Os ciclones tropicais ativos e os seus trajetos.');
   if (x.on.includes('incendio')) L.push('🔥 Os focos de incêndio detetados pelos satélites VIIRS (NASA FIRMS).');
   if (x.on.includes('cheia')) L.push('🌊 As cheias em curso, segundo o GDACS.');
   if (x.on.includes('seca')) L.push('🏜️ As secas em curso, segundo o GDACS.');
@@ -361,7 +361,7 @@ export function buildFicha(x) {
         numero_legenda: `de altura significativa das ondas, com período de ${fmtNum(ev.extra.period)} s` };
       if (ev.mag < 3) capa.titulo = 'Estado do mar';
     } else {
-      const id = String(ev.id).replace(/^(us|eo|gd)-/, '');
+      const id = String(ev.id).replace(/^(us|eo|gd|et)-/, '');
       serie = `${ev.cat}-${slug(id)}`;
       capa = { titulo: ev.title, onde_quando: [x.catName, quando].filter(Boolean).join(' · ') };
       if (ev.cat === 'sismo') {

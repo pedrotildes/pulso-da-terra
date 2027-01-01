@@ -6,6 +6,8 @@ import { fmtDateTime, fmtDate } from '../lib/time.js';
 import { normalForDate } from '../lib/heat.js';
 import { eaqiCategory } from '../lib/aqi.js';
 import { countryPT } from '../lib/countries.js';
+import { nearestCity } from '../data/openmeteo.js';
+import { isExtratropical, stormRegion } from '../data/etstorms.js';
 
 const nf = (n, d = 0) => (n == null || Number.isNaN(n) ? '—' : Number(n).toLocaleString('pt-PT', { maximumFractionDigits: d, minimumFractionDigits: 0 }));
 const km = (d) => `${nf(d < 10 ? d : Math.round(d / 5) * 5)} km`;
@@ -221,7 +223,73 @@ export function saffirSimpson(kmh) {
 
 const inSeason = (lat, month) => (lat >= 0 ? month >= 5 && month <= 10 : month >= 10 || month <= 3);
 
+export const beaufort = (kmh) => [1, 6, 12, 20, 29, 39, 50, 62, 75, 89, 103, 118].filter((v) => kmh >= v).length;
+
+/** Maior queda da pressão no centro em 24 h, em hPa, e se chega para «ciclogénese explosiva». */
+export function deepening(track) {
+  let best = { drop: 0, bomb: false };
+  for (const a of track) {
+    const b = track.find((p) => p.time - a.time === 24 * 3600e3);
+    if (!b || a.p - b.p <= best.drop) continue;
+    const lat = Math.abs((a.lat + b.lat) / 2) * (Math.PI / 180);
+    best = { drop: a.p - b.p, bomb: a.p - b.p >= (24 * Math.sin(lat)) / Math.sin(Math.PI / 3) - 0.01 };
+  }
+  return best;
+}
+
+/** «para **nordeste** a cerca de 60 km/h» entre os dois últimos pontos */
+function heading(tr) {
+  if (tr.length < 2) return null;
+  const a = tr.at(-2), b = tr.at(-1);
+  const hours = (b.time - a.time) / 3600e3, dist = haversineKm(a.lat, a.lon, b.lat, b.lon);
+  return hours > 0 && dist > 5 ? { dir: dirName(bearing(a.lat, a.lon, b.lat, b.lon)), speed: dist / hours } : null;
+}
+
+function explainExtratropical(ev, ctx) {
+  const now = ctx.time ?? Date.now();
+  const past = ev.track.filter((p) => p.time <= now), ahead = ev.track.filter((p) => p.time > now);
+  const seen = past.length ? past : ev.track;
+  const P = [], facts = [];
+  const low = Math.min(...seen.map((p) => p.p)), wind = Math.max(...seen.map((p) => p.value)) * 1.852;
+  const over = past.length > 0 && !ahead.length;
+  const perto = (p) => {
+    if (p.landLat == null) return '';
+    const c = nearestCity(p.landLat, p.landLon, ctx.cities ?? [], 500);
+    return c ? `, a cerca de ${km(c.distKm)} de ${c.name} (${countryPT(c.country)})` : `, ${stormRegion(p.landLat, p.landLon)}`;
+  };
+
+  P.push(`É um [[ciclone extratropical]]: uma tempestade das latitudes médias, onde o ar polar frio se encontra com o ar tropical quente. Esse contraste cria uma depressão com [[frente fria|frentes]], ventos fortes e chuva. É o tipo de tempestade que mais afeta Portugal no inverno.`);
+  const { drop, bomb } = deepening(seen);
+  P.push(`A [[pressão atmosférica]] no centro ${past.length ? 'desceu até' : 'deve descer até'} **${nf(low)} hPa** (o normal é 1013). Quanto mais baixa, mais forte é o vento à volta.${bomb
+    ? ` E caiu muito depressa: **${nf(drop)} hPa em 24 horas**, o que se chama [[ciclogénese explosiva]].` : ''}`);
+  const b = beaufort(wind);
+  const land = seen.reduce((m, p) => (p.land > (m?.land ?? 0) ? p : m), null), home = Math.max(0, ...seen.map((p) => p.home ?? 0));
+  P.push(`Segundo o modelo GFS da NOAA, o vento ${past.length ? 'chegou' : 'deve chegar'} aos **${nf(wind)} km/h**, força ${b} na [[escala de Beaufort]]${b === 12 ? ', a força de furacão' : ''}.${land?.land >= 80
+    ? ` Em terra, as rajadas mais fortes foram de **${nf(land.land)} km/h**${perto(land)}.` : ''}${home >= 70 ? ` Em Portugal chegaram aos **${nf(home)} km/h**.` : ''}`);
+
+  const h = heading(past);
+  if (over) P.push(`Esta tempestade já se dissipou ou juntou-se a outra: o último registo é de ${fmtDateTime(past.at(-1).time)}.`);
+  else if (h) P.push(`Desloca-se para **${h.dir}** a cerca de ${nf(h.speed)} km/h, levada pelos ventos de oeste que sopram em altitude nas latitudes médias.`);
+  const next = ahead.reduce((m, p) => (!m || p.value > m.value ? p : m), null), nextHome = ahead.filter((p) => p.home >= 70).sort((x, y) => y.home - x.home)[0];
+  if (past.length && next) {
+    P.push(next.value * 1.852 > wind * 1.03 ? `O modelo prevê que fique mais forte: ventos de **${nf(next.value * 1.852)} km/h** em ${fmtDateTime(next.time)}.`
+      : 'O modelo prevê que o pior já tenha passado: o vento não deve voltar a ser tão forte. Carrega em «Previsão» para ver o trajeto dos próximos dias.');
+  }
+  if (nextHome) P.push(`**Em Portugal**, o modelo prevê rajadas até **${nf(nextHome.home)} km/h**, com o pico em ${fmtDateTime(nextHome.time)}. Segue os avisos do IPMA.`);
+  const rain = !over && past.length && ctx.meteo?.rainGrid ? ctx.meteo.rain(ev.lat, ev.lon) : NaN;
+  if (rain >= 0.5) P.push(`Junto ao centro, o modelo dá cerca de **${nf(rain, 1)} mm de chuva por hora** (1 mm = 1 litro por metro quadrado).`);
+  P.push('Estes valores vêm de um modelo com um ponto a cada 100 km, mais ou menos: em cabos, serras e ilhas o vento pode ser mais forte.');
+
+  facts.push(['Pressão mais baixa', `${nf(low)} hPa`], ['Vento máximo', `${nf(wind)} km/h (força ${b})`]);
+  if (land?.land >= 80) facts.push(['Rajada em terra', `${nf(land.land)} km/h`]);
+  if (drop >= 10) facts.push(['Queda da pressão em 24 h', `${nf(drop)} hPa`]);
+  if (h && !over) facts.push(['Deslocação', `${h.dir}, ${nf(h.speed)} km/h`]);
+  facts.push(['Início', fmtDateTime(ev.time)], ['Fonte', ev.source]);
+  return { headline: bomb ? 'Tempestade extratropical explosiva' : 'Tempestade extratropical', paragraphs: P, facts, showPlates: false };
+}
+
 function explainStorm(ev, ctx) {
+  if (isExtratropical(ev)) return explainExtratropical(ev, ctx);
   const P = [];
   const facts = [];
   const lat = ev.lat, lon = ev.lon;

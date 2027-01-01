@@ -8,6 +8,9 @@ até +72 h, em data/meteo/previsao/ (gfs-FFF.json e ondas-FFF.json, com um index
 
 Uso:  .venv/bin/python tools/update_weather.py      (precisa de pygrib e numpy; --sem-previsao só faz a hora atual)
 
+Procura também as grandes tempestades das latitudes médias (tools/storms.py) nas análises dos últimos 10 dias e na
+previsão, e grava os trajetos em data/meteo/tempestades.json.
+
 Os dados da NOAA são de domínio público. O GFS corre 4 vezes por dia (00, 06, 12 e 18 UTC) e fica
 disponível cerca de 4 a 5 horas depois; este programa escolhe a corrida mais recente e o prazo de
 previsão mais próximo da hora atual.
@@ -21,9 +24,12 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pygrib
+
+import storms
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 METEO = os.path.join(ROOT, "data", "meteo")
@@ -32,9 +38,14 @@ WAVE_OUT = os.path.join(METEO, "waves.json")
 FORECAST_DIR = os.path.join(METEO, "previsao")
 FORECAST_STEP_H = 6
 FORECAST_HOURS = 72
+STORMS_OUT = os.path.join(METEO, "tempestades.json")
+STORMS_CACHE = os.path.join(ROOT, ".cache", "depressoes.json")  # só para não repetir descarregamentos no computador local
+STORM_DAYS = 10
+# Arquivo público da NOAA na AWS: deixa descarregar só os campos precisos de cada ficheiro
+ARCHIVE = "https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.{day}/{cc:02d}/atmos/gfs.t{cc:02d}z.pgrb2.1p00.f000"
 
 FILTER = ("https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_1p00.pl?file=gfs.t{cc:02d}z.pgrb2.1p00.f{fh:03d}"
-          "&var_UGRD=on&var_VGRD=on&var_PRMSL=on&var_PRATE=on&var_TCDC=on&var_TMP=on"
+          "&var_UGRD=on&var_VGRD=on&var_PRMSL=on&var_PRATE=on&var_TCDC=on&var_TMP=on&var_GUST=on"
           "&lev_10_m_above_ground=on&lev_2_m_above_ground=on&lev_mean_sea_level=on&lev_surface=on&lev_entire_atmosphere=on"
           "&dir=%2Fgfs.{day}%2F{cc:02d}%2Fatmos")
 # Chuva e neve numa grelha mais fina: as frentes são faixas estreitas, que a 1° ficam aos quadrados
@@ -44,10 +55,10 @@ WAVE_FILTER = ("https://nomads.ncep.noaa.gov/cgi-bin/filter_gfswave.pl?file=gfsw
                "&var_HTSGW=on&var_DIRPW=on&var_PERPW=on&lev_surface=on&dir=%2Fgfs.{day}%2F{cc:02d}%2Fwave%2Fgridded")
 
 
-def fetch(url, tries=3):
+def fetch(url, tries=3, byte_range=None):
     for i in range(tries):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "pulso-da-terra/1.0 (educational)"})
+            req = urllib.request.Request(url, headers={"User-Agent": "pulso-da-terra/1.0 (educational)", **({"Range": f"bytes={byte_range}"} if byte_range else {})})
             with urllib.request.urlopen(req, timeout=90) as r:
                 return r.read()
         except urllib.error.HTTPError as e:
@@ -112,7 +123,7 @@ def read_grib(raw, tmp_path, names):
 
 
 GFS_NAMES = {"UGRD": "u", "VGRD": "v", "PRMSL": "p", "PRATE": "r", "TCDC": "c",
-             "10u": "u", "10v": "v", "prmsl": "p", "prate": "r", "tcc": "c", "2t": "t"}
+             "10u": "u", "10v": "v", "prmsl": "p", "prate": "r", "tcc": "c", "2t": "t", "gust": "g"}
 
 
 def encode_gfs(raw, run, fh):
@@ -208,7 +219,80 @@ def wave_raw(run, fh):
     return raw if raw[:4] == b"GRIB" else None
 
 
-def update_forecast(run, fh0):
+def epoch_h(t):
+    return (t - dt.datetime(1970, 1, 1)).total_seconds() / 3600
+
+
+def analysis(t, wanted):
+    """Campos da análise (f000) da corrida `t`, só com os que se pedem: {("PRMSL", "mean sea level"): "p", …}."""
+    url = ARCHIVE.format(day=t.strftime("%Y%m%d"), cc=t.hour)
+    rows = [r.split(":") for r in fetch(url + ".idx").decode().splitlines()]
+    out = {}
+    for i, r in enumerate(rows):
+        name = wanted.get((r[3], r[4]))
+        if name:
+            end = str(int(rows[i + 1][1]) - 1) if i + 1 < len(rows) else ""
+            g = pygrib.fromstring(fetch(url, byte_range=f"{r[1]}-{end}"))
+            vals, lats = np.ma.filled(np.ma.asarray(g.values, dtype=np.float64), np.nan), g.latlons()[0][:, 0]
+            out[name] = np.roll(vals[::-1] if lats[0] < lats[-1] else vals, 180, axis=1)
+    missing = set(wanted.values()) - set(out)
+    if missing:
+        raise ValueError(f"faltam campos na análise de {t:%d %HZ}: {missing}")
+    return out
+
+
+class StormFinder:
+    """Junta as depressões de cada hora (análises e previsão) e grava as grandes tempestades."""
+    FIELDS = {("PRMSL", "mean sea level"): "p", ("UGRD", "10 m above ground"): "u", ("VGRD", "10 m above ground"): "v", ("GUST", "surface"): "g"}
+    TERRAIN = {("LAND", "surface"): "land", ("HGT", "surface"): "height"}
+    VERSION = 1  # muda quando o critério das depressões mudar, para deitar fora o que está guardado
+
+    def __init__(self, run):
+        self.run, self.hours = run, {}
+        terrain = analysis(run, self.TERRAIN)
+        self.height, self.people = terrain["height"], storms.inhabited(terrain["land"], terrain["height"])
+        self.pool = ThreadPoolExecutor(1)
+        self.analyses = self.pool.submit(self.past)  # vai descarregando enquanto se faz a previsão
+
+    def lows(self, f):
+        return storms.find_lows(f["p"] / 100, f["u"], f["v"], self.height, f["g"], self.people)
+
+    def add(self, t, fields):
+        self.hours[epoch_h(t)] = self.lows(fields)
+
+    def past(self):
+        """Análises dos últimos dias, de 6 em 6 h, até à corrida atual."""
+        try:
+            with open(STORMS_CACHE) as f:
+                saved = json.load(f)
+            saved = saved["hours"] if saved["version"] == self.VERSION else {}
+        except (OSError, ValueError, KeyError):
+            saved = {}
+        times = [self.run - dt.timedelta(hours=6 * k) for k in range(STORM_DAYS * 4 + 1)]
+
+        def one(t):
+            key = str(int(epoch_h(t)))
+            try:
+                return key, saved.get(key) or self.lows(analysis(t, self.FIELDS))
+            except Exception as e:  # noqa: BLE001 — uma hora em falta não estraga o trajeto
+                print(f"  tempestades: análise de {t:%d %HZ} indisponível: {str(e)[:80]}", file=sys.stderr)
+                return key, None
+        with ThreadPoolExecutor(8) as ex:
+            got = {k: v for k, v in ex.map(one, times) if v}
+        if len(got) < len(times) * 0.8:
+            raise ValueError(f"só {len(got)} de {len(times)} análises")
+        os.makedirs(os.path.dirname(STORMS_CACHE), exist_ok=True)
+        write_json(STORMS_CACHE, {"version": self.VERSION, "hours": got})
+        return {float(k): v for k, v in got.items()}
+
+    def save(self):
+        self.hours = {**self.hours, **self.analyses.result()}
+        found = storms.big_storms(storms.track(sorted(self.hours.items())), epoch_h(self.run))
+        write_json(STORMS_OUT, {"source": "NOAA GFS 1° (domínio público)", "run": self.run.strftime("%Y-%m-%dT%H:00Z"), "storms": found})
+        print(f"Tempestades: {len(found)} em {len(self.hours)} horas → {STORMS_OUT} ({os.path.getsize(STORMS_OUT) // 1024} KB)")
+
+
+def update_forecast(run, fh0, finder=None):
     """As horas seguintes da mesma corrida, de 6 em 6 h, para a previsão animada (data/meteo/previsao/)."""
     tmp_dir = FORECAST_DIR + ".tmp"
     shutil.rmtree(tmp_dir, ignore_errors=True)
@@ -221,7 +305,9 @@ def update_forecast(run, fh0):
             print(f"  previsão: +{fh} h ainda não disponível; fico por aqui", file=sys.stderr)
             break
         frame = {"fh": fh, "valid": valid_iso(run, fh), "gfs": f"gfs-{fh:03d}.json", "ondas": None}
-        gfs, _ = encode_gfs(raw, run, fh)
+        gfs, fields = encode_gfs(raw, run, fh)
+        if finder:
+            finder.add(run + dt.timedelta(hours=fh), fields)
         add_rain(gfs, run, fh)
         write_json(os.path.join(tmp_dir, frame["gfs"]), gfs)
         try:
@@ -265,11 +351,22 @@ def main(forecast=True):
             print("  ondas: ficheiro GFS-Wave indisponível para esta corrida", file=sys.stderr)
     except Exception as e:  # noqa: BLE001 — as ondas não podem impedir o vento/pressão
         print("  ondas: erro", str(e)[:120], file=sys.stderr)
+    finder = None
     if forecast:
         try:
-            update_forecast(run, fh)
+            finder = StormFinder(run)
+            finder.add(run + dt.timedelta(hours=fh), fields)
+        except Exception as e:  # noqa: BLE001 — as tempestades não podem impedir o resto
+            print("  tempestades: erro", str(e)[:120], file=sys.stderr)
+        try:
+            update_forecast(run, fh, finder)
         except Exception as e:  # noqa: BLE001 — a previsão animada não pode impedir a hora atual
             print("  previsão: erro", str(e)[:120], file=sys.stderr)
+        try:
+            if finder:
+                finder.save()
+        except Exception as e:  # noqa: BLE001
+            print("  tempestades: erro", str(e)[:120], file=sys.stderr)
 
 
 if __name__ == "__main__":

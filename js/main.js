@@ -3,6 +3,7 @@ import { CATS, CAT_ORDER, DEFAULT_ON, CREDITS } from './config.js';
 import { loadQuakes, loadQuakeHistory, summarizeHistory } from './data/usgs.js';
 import { loadEonet } from './data/eonet.js';
 import { loadGdacs } from './data/gdacs.js';
+import { isExtratropical, loadExtratropical, withoutTropical } from './data/etstorms.js';
 import { loadWaves, loadAir, loadHeat, loadPointNow, nearestCity, loadPressure, oceanName } from './data/openmeteo.js';
 import { buildPressure, buildPressureFromGrid, buildIsotherm, buildIsotherms, pressurePoints, PRESSURE_GRID } from './lib/isolines.js';
 import { loadGFS, gridFromSamples } from './data/gfs.js';
@@ -98,6 +99,7 @@ function putEvents(cat, list, sourceTag) {
   for (const e of list) state.byId.set(e.id, e);
 }
 
+const failed = new Set(); // fontes cuja última tentativa falhou
 async function loadSet(cats, fn, tag) {
   cats.forEach((c) => { if (state.status[c] !== 'ok') state.status[c] = 'loading'; });
   refreshSidebar();
@@ -107,8 +109,10 @@ async function loadSet(cats, fn, tag) {
       putEvents(c, evs.filter((e) => e.cat === c), tag);
       state.status[c] = 'ok';
     }
+    failed.delete(tag);
   } catch (err) {
     console.warn(err);
+    failed.add(tag);
     for (const c of cats) if (state.status[c] !== 'ok') state.status[c] = state.events[c].length ? 'ok' : 'error';
     toast(`⚠️ ${err.message}. As outras camadas continuam a funcionar.`);
   }
@@ -117,6 +121,7 @@ async function loadSet(cats, fn, tag) {
 }
 
 const loaders = {
+  et: () => loadSet(['tempestade'], loadExtratropical, 'et-'),
   sismo: () => loadSet(['sismo'], () => loadQuakes('month'), 'us-'),
   eonet: () => loadSet(['vulcao', 'tempestade', 'incendio', 'cheia', 'seca'], () => loadEonet(30), 'eo-'),
   gdacs: () => loadSet(['vulcao', 'incendio', 'cheia', 'seca'], () => loadGdacs(30), 'gd-'),
@@ -357,6 +362,7 @@ async function showForecastFrame(i) {
   if (grid && grid !== state.meteo) applyMeteoGrid(grid);
   if (waves && waves !== state.waves) applyWaveGrid(waves);
   fc.shown = target;
+  renderStorms();
   syncRain();
   drawLegend();
   // a hora seguinte começa já a descarregar, para a animação não parar
@@ -462,7 +468,7 @@ async function openEventById(id) {
     return;
   }
   const waitFor = {
-    'us-': () => bootLoads.sismo, 'eo-': () => bootLoads.eonet, 'gd-': () => bootLoads.gdacs,
+    'us-': () => bootLoads.sismo, 'eo-': () => bootLoads.eonet, 'gd-': () => bootLoads.gdacs, 'et-': () => bootLoads.et,
     'ht-': () => ensureLoaded('calor'), 'aq-': () => ensureLoaded('ar'), 'wv-': () => ensureLoaded('ondulacao'),
     'pc-': () => setContext('pressao', true),
   };
@@ -519,7 +525,7 @@ function applyStoryStep(story, step, opts = {}) {
   if (step.range && timeline.range !== step.range) timeline.setRange(step.range);
   let center = step.view.center;
   if (step.focus === 'tempestade') {
-    const latest = state.events.tempestade.map((e) => e.track?.at(-1)).filter(Boolean).sort((a, b) => b.time - a.time)[0];
+    const latest = state.events.tempestade.filter((e) => !isExtratropical(e)).map((e) => e.track?.at(-1)).filter(Boolean).sort((a, b) => b.time - a.time)[0];
     if (latest) center = [latest.lon, latest.lat];
   }
   if (opts.frame) {
@@ -588,7 +594,7 @@ async function exportStoryIsoline() {
       const sub = descreverDados({
         on: [...opts.on], ctx: opts.ctx, mode: opts.mode, plates: opts.plates, rangeLabel: RANGE_LABEL[timeline.range],
         meteoValid: state.meteo?.meta?.valid ? Date.parse(state.meteo.meta.valid) : null, waveGrid: !!state.waves,
-        waveValid: state.waves ? Date.parse(state.waves.meta.valid) : null,
+        waveValid: state.waves ? Date.parse(state.waves.meta.valid) : null, extratropical: showsExtratropical(),
       });
       const titulo = st.isolineTitle ?? st.title;
       const fig = await capture.figure({ title: titulo, sub, defaults: { title: titulo, sub }, lote, exportCount: passos.length });
@@ -610,9 +616,19 @@ async function exportStoryIsoline() {
 
 // ───────────── Desenho ─────────────
 const NOW_CATS = new Set(['calor', 'ar', 'ondulacao']);
+/** Na «Previsão», as tempestades extratropicais andam com a hora mostrada, como as isóbaras. */
+function stormTime() {
+  const t = timeline.mode === 'forecast' ? +new Date(fc.index?.frames[fc.shown]?.valid ?? NaN) : NaN; // `valid` já vem em milissegundos
+  return t > state.cursor ? t : state.cursor;
+}
+
 function visibleEvents(cat) {
   const evs = state.events[cat];
   if (NOW_CATS.has(cat)) return evs;
+  if (cat === 'tempestade') {
+    const tropicalOnly = player?.active && player.story.id === 'ciclones'; // a história explica só os tropicais
+    return withoutTropical(evs).filter((e) => inWindow(e, state.start, stormTime()) && !(tropicalOnly && isExtratropical(e)));
+  }
   return evs.filter((e) => inWindow(e, state.start, state.cursor));
 }
 
@@ -649,8 +665,10 @@ function isolineSources() {
   return fontesFor({
     on: state.on, plates: state.plates, ctx: state.ctx, mode: state.ctxMode, meteoCoarse: !!state.meteo?.meta?.coarse,
     waveGrid: !!state.waves, hist: state.hist?.length > 0, forecast: timeline.mode === 'forecast', rainModel: rainSource() === 'modelo',
+    extratropical: showsExtratropical(),
   });
 }
+const showsExtratropical = () => state.on.has('tempestade') && visibleEvents('tempestade').some(isExtratropical);
 
 const RANGE_LABEL = { '24h': 'últimas 24 horas', '7d': 'últimos 7 dias', '30d': 'últimos 30 dias' };
 
@@ -668,7 +686,7 @@ function isolineFicha({ title, sub, defaults, lote = null, exportCount = null })
     story: player.active ? player.story : null, stepIndex: player.i, stepCount: player.story?.steps.length, step: player.active ? player.story.steps[player.i] : null,
     ev, catName: ev ? CATS[ev.cat].nome : null, catIcon: ev ? CATS[ev.cat].icon : null,
     explanation: ev && state.explanation?.ev === ev ? state.explanation.ex : null,
-    on: [...state.on], plates: state.plates, ctx: { ...state.ctx }, mode: { ...state.ctxMode }, windFill: state.windFill, waveFill: state.waveFill,
+    on: [...state.on], extratropical: showsExtratropical(), plates: state.plates, ctx: { ...state.ctx }, mode: { ...state.ctxMode }, windFill: state.windFill, waveFill: state.waveFill,
     forecast: timeline.mode === 'forecast', cloudTime: state.cloudTime, rainModel: rainSource() === 'modelo',
     meteoValid: state.meteo?.meta?.valid ? Date.parse(state.meteo.meta.valid) : null, meteoCoarse: !!state.meteo?.meta?.coarse,
     waveGrid: !!state.waves, waveValid: state.waves ? Date.parse(state.waves.meta.valid) : null,
@@ -678,15 +696,22 @@ function isolineFicha({ title, sub, defaults, lote = null, exportCount = null })
   });
 }
 
+/** Tempestades e alertas no mapa: o que também anda com as horas da previsão. */
+function renderStorms() {
+  const t = stormTime(), list = visibleEvents('tempestade');
+  setCategoryData(map, 'tempestade', list, t);
+  storms.update(list, t, state.on.has('tempestade'));
+  setAlerts(map, [...state.on].flatMap((c) => significant({ [c]: c === 'tempestade' ? list : visibleEvents(c) }, c === 'tempestade' ? t : state.cursor)));
+}
+
 function render() {
   if (!map) return;
   for (const c of CAT_ORDER) {
     setVisible(map, c, state.on.has(c));
-    setCategoryData(map, c, visibleEvents(c), state.cursor);
+    if (c !== 'tempestade') setCategoryData(map, c, visibleEvents(c), state.cursor);
   }
-  storms.update(visibleEvents('tempestade'), state.cursor, state.on.has('tempestade'));
+  renderStorms();
   pulses.update(visibleEvents('sismo'), state.cursor, state.on.has('sismo'));
-  setAlerts(map, significant(Object.fromEntries([...state.on].map((c) => [c, visibleEvents(c)])), state.cursor));
   setFireDays(map, state.cursor);
   timeline.setForecastAvailable(!!fc.index && (forecastMeteo() || forecastWaves()));
   setPlatesVisible(map, state.plates);
@@ -765,7 +790,7 @@ function closePanel() {
 }
 
 function ctxFor(now) {
-  return { plates: state.static.plates, volcanoes: state.static.volcanoes, quakes: state.events.sismo, now, meteo: state.meteo };
+  return { plates: state.static.plates, volcanoes: state.static.volcanoes, quakes: state.events.sismo, now, meteo: state.meteo, cities: state.static.cities };
 }
 
 async function select(ev, { fly = true } = {}) {
@@ -873,7 +898,7 @@ async function nearMe(preset) {
 
 // ───────────── Alertas de fenómenos significativos ─────────────
 const seenAlerts = new SeenAlerts(() => getItem('pulso-alertas-vistos'), (v) => setItem('pulso-alertas-vistos', v));
-const currentAlerts = () => significant(state.events);
+const currentAlerts = () => significant(state.events, Date.now(), { ahead: true });
 let bannerAlert = null;
 
 /** Atualiza o número no 🔔 e mostra o aviso se houver algo que este aparelho ainda não viu. */
@@ -910,11 +935,13 @@ function openAlert(id) {
 
 async function openAlerts() {
   openDrawer('<h2>🔔 Fenómenos significativos</h2><p class="muted">A juntar os dados…</p><div class="loading-line"></div>');
-  await Promise.allSettled([bootLoads.sismo, bootLoads.eonet, bootLoads.gdacs]);
+  await Promise.allSettled([bootLoads.sismo, bootLoads.eonet, bootLoads.gdacs, bootLoads.et]);
   if ($('drawer').hidden) return;
   const alerts = currentAlerts();
   const novos = new Set(seenAlerts.unseen(alerts).map((a) => a.key));
-  const falta = ['sismo', 'tempestade', 'cheia', 'incendio', 'vulcao', 'seca'].filter((c) => state.status[c] === 'error').map((c) => CATS[c].nome.toLowerCase());
+  const falta = ['sismo', 'cheia', 'incendio', 'vulcao', 'seca'].filter((c) => state.status[c] === 'error').map((c) => CATS[c].nome.toLowerCase());
+  if (failed.has('eo-')) falta.push('ciclones tropicais');
+  if (failed.has('et-')) falta.push('tempestades extratropicais');
   $('drawer-body').innerHTML = alertsHTML(alerts, novos, falta);
   markAlertsSeen(alerts);
 }
@@ -922,7 +949,7 @@ async function openAlerts() {
 // ───────────── Hoje no planeta ─────────────
 async function openToday() {
   openDrawer('<h2>📰 Hoje no planeta</h2><p class="muted">A juntar os dados das últimas 24 horas…</p><div class="loading-line"></div>');
-  await Promise.allSettled([bootLoads.sismo, bootLoads.eonet, bootLoads.gdacs, ensureLoaded('calor'), ensureLoaded('ar')]);
+  await Promise.allSettled([bootLoads.sismo, bootLoads.eonet, bootLoads.gdacs, bootLoads.et, ensureLoaded('calor'), ensureLoaded('ar')]);
   openToday.summary = buildToday(state.events);
   if (!$('drawer').hidden) $('drawer-body').innerHTML = todayHTML(openToday.summary);
 }
@@ -1207,8 +1234,9 @@ async function boot() {
       const o = [];
       if (state.on.has('tempestade')) {
         for (const e of visibleEvents('tempestade')) {
-          const last = (e.track ?? []).filter((p) => p.time <= state.cursor).at(-1);
-          if (last && onNearSide(map, last.lon, last.lat)) o.push({ lon: last.lon, lat: last.lat, emoji: '🌀', size: 30 });
+          const last = (e.track ?? []).filter((p) => p.time <= stormTime()).at(-1);
+          const ended = isExtratropical(e) && stormTime() - e.end > 9 * 3600e3;
+          if (last && !ended && onNearSide(map, last.lon, last.lat)) o.push({ lon: last.lon, lat: last.lat, emoji: '🌀', size: 30 });
         }
       }
       return o;
@@ -1236,6 +1264,7 @@ async function boot() {
   bootLoads.sismo = loaders.sismo();
   bootLoads.eonet = loaders.eonet();
   bootLoads.gdacs = loaders.gdacs();
+  bootLoads.et = loaders.et();
   bootLoads.sismo.then(() => loader(null, true));
   loadForecastIndex();
   applyInitialHash();
@@ -1246,7 +1275,7 @@ async function boot() {
     if (document.hidden) return; // ao voltar à app atualiza logo
     const now = Date.now();
     if (now - last.sismo >= 5 * 60e3) { last.sismo = now; loaders.sismo(); }
-    if (now - last.resto >= 31 * 60e3) { last.resto = now; loaders.eonet(); loaders.gdacs(); } // a memória dos dados dura até 30 min
+    if (now - last.resto >= 31 * 60e3) { last.resto = now; loaders.eonet(); loaders.gdacs(); loaders.et(); } // a memória dos dados dura até 30 min
   };
   setInterval(refresh, 30e3);
   document.addEventListener('visibilitychange', refresh);

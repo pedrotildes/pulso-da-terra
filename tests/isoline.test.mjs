@@ -146,7 +146,7 @@ test('legenda: os mesmos blocos no ecrã e nas imagens; nas imagens, sem dicas d
   const many = legendBlocks({ on: new Set(['sismo', 'vulcao', 'tempestade', 'incendio', 'cheia', 'seca']), plates: true, ctx: {} });
   const f2 = figureBlocks(many);
   assert.equal(f2.length, 3);
-  assert.deepEqual(f2.at(-1).chips, ['🔥 Incêndios', '🌋 Vulcões', '🌀 Ciclones tropicais', '🌊 Cheias', '🏜️ Secas']);
+  assert.deepEqual(f2.at(-1).chips, ['🔥 Incêndios', '🌋 Vulcões', '🌀 Ciclones e tempestades', '🌊 Cheias', '🏜️ Secas']);
 });
 
 test('história exportada de uma vez: capa com as linhas da história e lote', () => {

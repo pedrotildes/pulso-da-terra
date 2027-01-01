@@ -38,7 +38,7 @@ Cloudflare Pages…). Não há chaves de API nem servidor próprio.
 | Funcionalidade | Onde |
 |---|---|
 | **Porquê aqui?** — ao clicar num evento, explica a geografia (fronteira de placas, tipo de falha, profundidade, ponto quente, Coriolis, estação seca, anticiclones…) e liga as placas tectónicas sozinho nos sismos e vulcões | `js/explain/` |
-| **Glossário ilustrado** — 56 termos sublinhados nos textos abrem cartões (vários com esquemas em SVG); lista completa no botão 📖 | `js/glossary.js` |
+| **Glossário ilustrado** — 59 termos sublinhados nos textos abrem cartões (vários com esquemas em SVG); lista completa no botão 📖 | `js/glossary.js` |
 | **Comparador de impacto** — energia do sismo em TNT, bombas de Hiroshima, horas de eletricidade de Portugal, comparação com 1755, Tohoku 2011 e Terceira 1980; anéis no mapa até onde foi sentido | `js/lib/impact.js`, `js/ui/panel.js` |
 | **Linha do tempo** — 24 h / 7 dias / 30 dias, com ▶ para animar réplicas e trajetórias de ciclones; os focos de incêndio por satélite mudam de dia. Com a pressão, o vento ou a ondulação ligados aparece **Previsão**: o ▶ anima a previsão da NOAA de 6 em 6 horas até +72 h (pressão, vento e ondas mudam juntos; a legenda e as imagens exportadas mostram a hora prevista) | `js/ui/timeline.js` |
 | **Perto de mim** — usa a localização (ou um local de Portugal continental, Madeira ou Açores): sismos num raio de 300 km, avisos do IPMA, tempo, mar e qualidade do ar agora | `js/ui/nearme.js` |
@@ -53,7 +53,8 @@ Cloudflare Pages…). Não há chaves de API nem servidor próprio.
 | **Temperatura do mar** — imagem de satélite da NASA e a linha dos 26,5 °C (mínimo para nascer um ciclone), ou as **anomalias** face ao normal | `js/ui/layers.js` |
 | **Histórias guiadas** — 6 percursos para a aula: Anel de Fogo, Açores, ciclones, queimadas em África, o tempo em Portugal, ondas da Nazaré | `js/stories.js`, `js/ui/story.js` |
 | **Links partilháveis** — o endereço guarda a vista, as camadas, o evento aberto ou o passo da história («🔗 Copiar link») | `js/ui/share.js` |
-| **Alertas 🔔** — assinala no mapa e avisa, com a app aberta, dos fenómenos significativos dos últimos 7 dias (sismos M ≥ 6, ciclones com força de furacão, alertas laranja e vermelhos do GDACS); guarda no aparelho o que já foi visto | `js/lib/alerts.js`, `js/ui/alerts.js` |
+| **Alertas 🔔** — assinala no mapa e avisa, com a app aberta, dos fenómenos significativos dos últimos 7 dias (sismos M ≥ 6, ciclones com força de furacão, grandes tempestades extratropicais, tempestades previstas para Portugal, alertas laranja e vermelhos do GDACS); guarda no aparelho o que já foi visto | `js/lib/alerts.js`, `js/ui/alerts.js` |
+| **Tempestades extratropicais** — o GFS da NOAA é percorrido à procura das grandes depressões das latitudes médias (análises dos últimos 10 dias e previsão a 3 dias); conta vento ≥ 119 km/h, rajadas ≥ 110 km/h em terra habitada ou ≥ 90 km/h em Portugal | `tools/storms.py`, `js/data/etstorms.js` |
 | **Hoje no planeta** — resumo das últimas 24 h com curiosidade do dia; copia o texto ou descarrega imagem 1080×1350 | `js/ui/today.js` |
 
 ## Fontes de dados (todas gratuitas, sem chave)

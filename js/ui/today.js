@@ -1,4 +1,5 @@
 // «Hoje no planeta»: resumo das últimas 24 horas, em texto e em imagem para partilhar.
+import { isExtratropical, withoutTropical } from '../data/etstorms.js';
 import { CREDITS } from '../config.js';
 import { glossaryHTML } from '../glossary.js';
 import { eaqiCategory } from '../lib/aqi.js';
@@ -36,7 +37,8 @@ export function curiosityOf(date = new Date()) {
 export function buildToday(events, now = Date.now()) {
   const q24 = events.sismo.filter((q) => q.time >= now - 24 * H && q.time <= now);
   const strongest = q24.reduce((m, q) => (q.mag > (m?.mag ?? -1) ? q : m), null);
-  const storms = events.tempestade
+  const storms = withoutTropical(events.tempestade)
+    .filter((e) => !isExtratropical(e) || (e.time <= now && e.end >= now))
     .map((e) => ({ e, last: e.track?.at(-1) }))
     .filter(({ last }) => last && last.time >= now - 48 * H)
     .map(({ e }) => e);
@@ -68,7 +70,7 @@ const plain = (t) => String(t).replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, 
 export function todayRows(s) {
   const rows = [
     ['🫨', nf(s.quakes), 'sismos de magnitude ≥ 2,5', s.strongest ? `O mais forte: M${nf(s.strongest.mag, 1)} — ${s.strongest.title} (${timeAgo(s.strongest.time, s.now)})` : '', s.strongest?.id],
-    ['🌀', nf(s.storms.length), s.storms.length === 1 ? 'ciclone ativo' : 'ciclones ativos', s.storms.map((e) => `${e.title.replace(/^Ciclone tropical /, '')}${kmh(e) ? ` (${kmh(e)})` : ''}`).join(' · '), s.storms[0]?.id],
+    ['🌀', nf(s.storms.length), s.storms.length === 1 ? 'ciclone ou grande tempestade' : 'ciclones e grandes tempestades', s.storms.map((e) => `${e.title.replace(/^Ciclone tropical /, '')}${kmh(e) ? ` (${kmh(e)})` : ''}`).join(' · '), s.storms[0]?.id],
     ['🌋', nf(s.volcanoes.length), 'vulcões com atividade esta semana', s.volcanoes.slice(0, 3).map((e) => e.title.replace(/ \(vulcão\)/, '')).join(' · '), s.volcanoes[0]?.id],
     ['🔥', nf(s.fires), 'incêndios ativos reportados', 'E milhares de focos de calor vistos por satélite', null],
     ['🌊', nf(s.floods), s.floods === 1 ? 'cheia em curso' : 'cheias em curso', `${nf(s.droughts)} secas prolongadas acompanhadas`, null],
