@@ -54,8 +54,10 @@ export class Timeline {
 
   /** As horas da previsão ([{ valid, fh }]); a primeira é a hora atual. */
   setForecastFrames(frames) {
+    // uma corrida nova a meio da previsão: fica na hora mais próxima da que se estava a ver («agora» continua «agora»)
+    const at = this.frame > 0 ? this.frames[this.frame]?.valid : null;
     this.frames = frames;
-    if (this.frame >= frames.length) this.frame = 0;
+    this.frame = at == null ? 0 : frames.reduce((best, f, i) => (Math.abs(f.valid - at) < Math.abs(frames[best].valid - at) ? i : best), 0);
   }
 
   /** O botão «Previsão» só aparece quando há uma camada que a use (pressão, vento, ondas). */

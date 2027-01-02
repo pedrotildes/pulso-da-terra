@@ -111,8 +111,12 @@ const canvas = (w, h) => (typeof OffscreenCanvas !== 'undefined' ? new Offscreen
 const toBlob = (c) => (c.convertToBlob ? c.convertToBlob({ type: 'image/png' }) : new Promise((res) => c.toBlob(res, 'image/png')));
 let empty = null;
 async function emptyTile() {
-  empty ??= await (await toBlob(canvas(1, 1))).arrayBuffer();
-  return empty;
+  if (!empty) {
+    const c = canvas(1, 1);
+    c.getContext('2d'); // sem contexto, o browser recusa-se a exportar a imagem
+    empty = await (await toBlob(c)).arrayBuffer();
+  }
+  return empty.slice(0);
 }
 
 /** Regista os protocolos chuvaradar:// e chuvasat:// (o URL real é o mesmo com https://). */

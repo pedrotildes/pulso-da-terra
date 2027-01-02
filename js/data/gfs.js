@@ -96,9 +96,10 @@ export function gridFromSamples(samples, { lats, lons }) {
 }
 
 /** Carrega a grelha da NOAA; devolve null se não existir ou tiver mais de 30 horas. */
-export async function loadGFS(url = './data/meteo/gfs.json', now = Date.now()) {
+/** `version`: a corrida que se espera (no endereço, para a cache do browser não misturar corridas). */
+export async function loadGFS(url = './data/meteo/gfs.json', now = Date.now(), version = null) {
   try {
-    const json = await fetchJSON(`${url}?t=${Math.floor(now / 600e3)}`, { source: 'NOAA GFS', timeoutMs: 20000 });
+    const json = await fetchJSON(`${url}?${version ? `v=${encodeURIComponent(version)}` : `t=${Math.floor(now / 600e3)}`}`, { source: 'NOAA GFS', timeoutMs: 20000 });
     if (now - Date.parse(json.valid) > 30 * 3600e3) return null;
     return gridFromGFS(json);
   } catch {

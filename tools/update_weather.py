@@ -29,15 +29,16 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pygrib
 
+import gfs_run
 import storms
+from gfs_run import valid_iso
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 METEO = os.path.join(ROOT, "data", "meteo")
 OUT = os.path.join(METEO, "gfs.json")
 WAVE_OUT = os.path.join(METEO, "waves.json")
 FORECAST_DIR = os.path.join(METEO, "previsao")
-FORECAST_STEP_H = 6
-FORECAST_HOURS = 72
+FORECAST_STEP_H, FORECAST_HOURS = gfs_run.STEP_H, gfs_run.AHEAD_H
 STORMS_OUT = os.path.join(METEO, "tempestades.json")
 STORMS_CACHE = os.path.join(ROOT, ".cache", "depressoes.json")  # só para não repetir descarregamentos no computador local
 STORM_DAYS = 10
@@ -75,13 +76,13 @@ def fetch(url, tries=3, byte_range=None):
 
 
 def latest_grib(now):
-    """Tenta as corridas mais recentes até encontrar uma disponível."""
-    base = now.replace(minute=0, second=0, microsecond=0)
-    base = base.replace(hour=base.hour - base.hour % 6)
-    for k in range(5):
-        run = base - dt.timedelta(hours=6 * k)
-        hours = (now - run).total_seconds() / 3600
-        fh = int(min(24, max(3, round(hours / 3) * 3)))
+    """A corrida completa mais recente; se não der para confirmar, a primeira que tiver a hora atual."""
+    try:
+        best = gfs_run.pick(now)
+    except Exception as e:  # noqa: BLE001
+        print("  não consegui confirmar a corrida completa:", str(e)[:80], file=sys.stderr)
+        best = None
+    for run, fh in ([best] if best else []) + list(gfs_run.candidates(now)):
         url = FILTER.format(cc=run.hour, fh=fh, day=run.strftime("%Y%m%d"))
         data = fetch(url)
         if data[:4] == b"GRIB":
@@ -92,10 +93,6 @@ def latest_grib(now):
 
 def b64(arr):
     return base64.b64encode(arr.tobytes()).decode("ascii")
-
-
-def valid_iso(run, fh):
-    return (run + dt.timedelta(hours=fh)).strftime("%Y-%m-%dT%H:00Z")
 
 
 def read_grib(raw, tmp_path, names):

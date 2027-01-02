@@ -309,6 +309,14 @@ export function setPlatesVisible(map, on) {
 }
 
 /** Atualiza os dias dos focos de incêndio (dia anterior + dia do cursor). */
+/** A NASA publica uma imagem por dia, sempre no mesmo endereço: o dia no fim obriga o mapa a ir buscar a nova. */
+export function refreshSeaTemperature(map, day = new Date().toISOString().slice(0, 10)) {
+  for (const [id, url] of [['sst', URLS.sst], ['sst-anom', URLS.sstAnom]]) {
+    const s = map.getSource(id), tiles = `${url}?d=${day}`;
+    if (s && s.tiles?.[0] !== tiles) s.setTiles([tiles]);
+  }
+}
+
 export function setFireDays(map, cursorMs) {
   const d1 = new Date(Math.min(cursorMs, Date.now())).toISOString().slice(0, 10);
   const d0 = new Date(Math.min(cursorMs, Date.now()) - 86400e3).toISOString().slice(0, 10);

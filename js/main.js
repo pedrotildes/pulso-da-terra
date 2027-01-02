@@ -14,6 +14,7 @@ import { loadWaveGrid } from './data/waves.js';
 import { WindParticles } from './ui/windparticles.js';
 import { registerRainProtocols } from './ui/raincolors.js';
 import { RasterLoop, radarFrames, imergFrames } from './ui/radar.js';
+import { Refresher } from './lib/refresher.js';
 import { loadIpmaWarnings } from './data/ipma.js';
 import { fetchJSON } from './data/fetch.js';
 import { loadStatic, volcanoesGeoJSON } from './data/static.js';
@@ -22,7 +23,7 @@ import { inWindow, timeAgo, fmtDate, fmtDateTime, DAY } from './lib/time.js';
 import { haversineKm } from './lib/geo.js';
 import { createMap, startSpin } from './ui/map.js';
 import {
-  setupLayers, setVisible, setPlatesVisible, setCategoryData, setFireDays, setSelection, setFeltRings, setArea,
+  setupLayers, refreshSeaTemperature, setVisible, setPlatesVisible, setCategoryData, setFireDays, setSelection, setFeltRings, setArea,
   setNearCircle, StormMarkers, PulseMarkers, INTERACTIVE, onNearSide, setHistory, setAlerts, setContextVisible, setPressureData, setIsotherm, setWindArrows, setStreamlines, refreshWindField, refreshCloudField, refreshRainField, setTemperature, setTempFill, setWindFill, setWaveFill, setWaveLines, refreshWaveField,
 } from './ui/layers.js';
 import { renderSidebar, updateSidebar } from './ui/sidebar.js';
@@ -100,7 +101,9 @@ function putEvents(cat, list, sourceTag) {
 }
 
 const failed = new Set(); // fontes cuja última tentativa falhou
-async function loadSet(cats, fn, tag) {
+const refresher = new Refresher(); // atualização automática (as fontes estão no fim do arranque)
+/** quiet: atualização automática; se falhar, ficam os dados que já havia, sem aviso. Devolve false se falhou. */
+async function loadSet(cats, fn, tag, quiet = false) {
   cats.forEach((c) => { if (state.status[c] !== 'ok') state.status[c] = 'loading'; });
   refreshSidebar();
   try {
@@ -110,25 +113,27 @@ async function loadSet(cats, fn, tag) {
       state.status[c] = 'ok';
     }
     failed.delete(tag);
+    refresher.touch(tag);
   } catch (err) {
     console.warn(err);
     failed.add(tag);
     for (const c of cats) if (state.status[c] !== 'ok') state.status[c] = state.events[c].length ? 'ok' : 'error';
-    toast(`⚠️ ${err.message}. As outras camadas continuam a funcionar.`);
+    if (!quiet) toast(`⚠️ ${err.message}. As outras camadas continuam a funcionar.`);
   }
   render();
   checkAlerts();
+  return !failed.has(tag);
 }
 
 const loaders = {
-  et: () => loadSet(['tempestade'], loadExtratropical, 'et-'),
-  sismo: () => loadSet(['sismo'], () => loadQuakes('month'), 'us-'),
-  eonet: () => loadSet(['vulcao', 'tempestade', 'incendio', 'cheia', 'seca'], () => loadEonet(30), 'eo-'),
-  gdacs: () => loadSet(['vulcao', 'incendio', 'cheia', 'seca'], () => loadGdacs(30), 'gd-'),
-  calor: () => loadSet(['calor'], () => loadHeat(state.static.grid.land, state.static.cities), 'ht-'),
-  ar: () => loadSet(['ar'], () => loadAir(state.static.cities), 'aq-'),
-  ondulacao: () => loadSet(['ondulacao'], async () => {
-    const g = await loadWaveGrid();
+  et: (quiet) => loadSet(['tempestade'], loadExtratropical, 'et-', quiet),
+  sismo: (quiet) => loadSet(['sismo'], () => loadQuakes('month'), 'us-', quiet),
+  eonet: (quiet) => loadSet(['vulcao', 'tempestade', 'incendio', 'cheia', 'seca'], () => loadEonet(30), 'eo-', quiet),
+  gdacs: (quiet) => loadSet(['vulcao', 'incendio', 'cheia', 'seca'], () => loadGdacs(30), 'gd-', quiet),
+  calor: (quiet) => loadSet(['calor'], () => loadHeat(state.static.grid.land, state.static.cities), 'ht-', quiet),
+  ar: (quiet) => loadSet(['ar'], () => loadAir(state.static.cities), 'aq-', quiet),
+  ondulacao: (quiet) => loadSet(['ondulacao'], async () => {
+    const g = await loadWaveGrid(undefined, undefined, noaaKey());
     if (g) {
       state.waves = g;
       state.wavesNow = g; // a hora atual (a previsão animada troca state.waves e volta a esta)
@@ -138,7 +143,7 @@ const loaders = {
       return [];
     }
     return loadWaves(state.static.grid.ocean); // recurso: pontos da Open-Meteo (setas)
-  }, 'wv-'),
+  }, 'wv-', quiet),
 };
 const lazyLoaded = new Map();
 function ensureLoaded(cat) {
@@ -154,7 +159,7 @@ let meteoPromise = null;
 let meteoSamples = null; // só com a grelha grosseira da Open-Meteo
 function ensureMeteo() {
   meteoPromise ??= (async () => {
-    const gfs = await loadGFS();
+    const gfs = await loadGFS(undefined, undefined, noaaKey());
     if (gfs) return { grid: gfs, samples: null };
     const samples = await loadPressure(pressurePoints());
     return { grid: gridFromSamples(samples, PRESSURE_GRID), samples };
@@ -279,15 +284,61 @@ function syncMeteoLayers() {
 const FORECAST_URL = './data/meteo/previsao/';
 const fc = { index: null, cache: { gfs: new Map(), ondas: new Map() }, req: 0, shown: 0, avisado: false };
 
+/** Identifica os dados da NOAA publicados no site: a corrida, a hora «agora» e quantas horas tem a previsão. */
+const noaaKey = (idx = fc.index) => (idx ? `${idx.run}_${new Date(idx.frames[0].valid).toISOString().slice(0, 13)}_${idx.frames.length}` : null);
+
+/** O índice da previsão (null se não servir). Dá erro se não houver ligação. */
+async function fetchForecastIndex() {
+  const idx = await fetchJSON(`${FORECAST_URL}index.json?t=${Math.floor(Date.now() / 300e3)}`, { source: 'NOAA GFS', timeoutMs: 15000 });
+  const frames = (idx.frames ?? []).map((f) => ({ ...f, valid: Date.parse(f.valid) })).filter((f) => Number.isFinite(f.valid));
+  return frames.length < 2 || Date.now() - frames[0].valid > 30 * 3600e3 ? null : { ...idx, frames };
+}
+function setForecastIndex(idx) {
+  fc.index = idx;
+  fc.cache = { gfs: new Map(), ondas: new Map() };
+  timeline.setForecastFrames(idx.frames.map(({ valid, fh }) => ({ valid, fh })));
+}
+
 async function loadForecastIndex() {
   try {
-    const idx = await fetchJSON(`${FORECAST_URL}index.json?t=${Math.floor(Date.now() / 600e3)}`, { source: 'NOAA GFS', timeoutMs: 15000 });
-    const frames = (idx.frames ?? []).map((f) => ({ ...f, valid: Date.parse(f.valid) })).filter((f) => Number.isFinite(f.valid));
-    if (frames.length < 2 || Date.now() - frames[0].valid > 30 * 3600e3) return;
-    fc.index = { ...idx, frames };
-    timeline.setForecastFrames(frames.map(({ valid, fh }) => ({ valid, fh })));
+    const idx = await fetchForecastIndex();
+    if (!idx || fc.index) return;
+    setForecastIndex(idx);
     render();
   } catch { /* sem previsão: fica só a hora atual */ }
+}
+
+/** Trocar os dados a meio de uma animação, de uma captura ou da exportação de uma história daria imagens misturadas. */
+const mapInUse = () => timeline.playing || exporting || !$('capture-ui').hidden;
+
+/**
+ * Se o site já tem outra corrida da NOAA (ou outra hora «agora»), troca o vento, a pressão, a temperatura, a chuva prevista
+ * e as ondas sem mudar a vista; na «Previsão» fica na hora mais próxima da que se estava a ver. false = tentar outra vez daqui a pouco.
+ */
+async function refreshNoaa() {
+  const idx = await fetchForecastIndex();
+  if (!idx || noaaKey(idx) === noaaKey() || (fc.index && idx.run < fc.index.run)) return true;
+  const key = noaaKey(idx), now = idx.frames[0].valid;
+  const wantMeteo = !!meteoPromise, wantWaves = !!state.wavesNow && !!idx.frames[0].ondas; // só o que já está em uso
+  const [gfs, waves] = await Promise.all([
+    wantMeteo ? loadGFS(undefined, undefined, key) : null,
+    wantWaves ? loadWaveGrid(undefined, undefined, key) : null,
+  ]);
+  const current = (g) => g && Date.parse(g.meta.valid) === now && g.meta.run === idx.run;
+  if ((wantMeteo && !current(gfs)) || (wantWaves && !current(waves)) || mapInUse()) return false;
+  fc.req++; // um pedido da corrida anterior que chegue agora já não conta
+  setForecastIndex(idx);
+  if (gfs) { meteoPromise = Promise.resolve({ grid: gfs, samples: null }); meteoSamples = null; }
+  if (waves) state.wavesNow = waves;
+  const ahead = timeline.mode === 'forecast' && timeline.frame > 0;
+  if (gfs && !(ahead && forecastMeteo())) applyMeteoGrid(gfs);
+  if (waves && !(ahead && forecastWaves())) applyWaveGrid(waves);
+  if (timeline.mode === 'forecast') await timeline.emitForecast();
+  else fc.shown = 0;
+  render();
+  if (state.on.has('ondulacao') && !state.wavesNow) loaders.ondulacao(true); // estava com o recurso da Open-Meteo
+  loaders.et(true); // as tempestades extratropicais vêm da mesma corrida
+  return true;
 }
 
 const forecastMeteo = () => ['pressao', 'vento', 'nuvens', 'temp', 'chuva'].some((k) => state.ctx[k]) && !state.meteo?.meta?.coarse;
@@ -326,7 +377,7 @@ function syncRain() {
 function frameData(kind, i) {
   const file = fc.index?.frames[i]?.[kind];
   if (!file) return Promise.resolve(null);
-  if (!fc.cache[kind].has(i)) fc.cache[kind].set(i, (kind === 'gfs' ? loadGFS : loadWaveGrid)(`${FORECAST_URL}${file}`));
+  if (!fc.cache[kind].has(i)) fc.cache[kind].set(i, (kind === 'gfs' ? loadGFS : loadWaveGrid)(`${FORECAST_URL}${file}`, undefined, noaaKey()));
   return fc.cache[kind].get(i);
 }
 
@@ -1258,7 +1309,7 @@ async function boot() {
   map.on('moveend', syncHash);
 
   // Acesso para depuração na consola do browser
-  window.pulso = { state, get map() { return map; }, select: (id) => select(state.byId.get(id)), nearMe };
+  window.pulso = { state, refresher, timeline, loops: { radar, satRain, cloudSat }, get map() { return map; }, select: (id) => select(state.byId.get(id)), nearMe };
 
   // Dados
   bootLoads.sismo = loaders.sismo();
@@ -1270,15 +1321,25 @@ async function boot() {
   applyInitialHash();
   // O aviso só aparece depois de todas as fontes responderem, para mostrar primeiro o mais grave
   Promise.allSettled(Object.values(bootLoads)).then(() => { checkAlerts.ready = true; checkAlerts(); });
-  const last = { sismo: Date.now(), resto: Date.now() };
-  const refresh = () => {
-    if (document.hidden) return; // ao voltar à app atualiza logo
-    const now = Date.now();
-    if (now - last.sismo >= 5 * 60e3) { last.sismo = now; loaders.sismo(); }
-    if (now - last.resto >= 31 * 60e3) { last.resto = now; loaders.eonet(); loaders.gdacs(); loaders.et(); } // a memória dos dados dura até 30 min
-  };
+  // Atualização automática: cada fonte ao ritmo a que publica (e nunca antes de a memória de fetchJSON expirar).
+  // As que descarregam mais só se atualizam com a camada ligada.
+  const MIN = 60e3;
+  const shown = (cat) => () => state.on.has(cat) && state.status[cat] === 'ok';
+  refresher
+    .add('us-', 5 * MIN, () => loaders.sismo(true))
+    .add('eo-', 31 * MIN, () => loaders.eonet(true))
+    .add('gd-', 31 * MIN, () => loaders.gdacs(true))
+    .add('et-', 31 * MIN, () => loaders.et(true))
+    .add('noaa', 10 * MIN, refreshNoaa, () => !mapInUse())
+    .add('aq-', 61 * MIN, () => loaders.ar(true), shown('ar'))
+    .add('ht-', 181 * MIN, () => loaders.calor(true), shown('calor'))
+    // o radar (10 min), a chuva e as nuvens por satélite (30 min): cada animação sabe quando está em atraso
+    .add('imagens', MIN, async () => (await Promise.all([radar, satRain, cloudSat].map((l) => l.refresh()))).every(Boolean), () => !mapInUse())
+    // a temperatura do mar é uma imagem por dia
+    .add('sst', 6 * 60 * MIN, () => { refreshSeaTemperature(map); return ctxLoaders.sst(); }, () => state.ctx.sst && ctxLoaded.has('sst'));
+  const refresh = () => refresher.tick(document.hidden);
   setInterval(refresh, 30e3);
-  document.addEventListener('visibilitychange', refresh);
+  document.addEventListener('visibilitychange', refresh); // ao voltar à app atualiza logo o que estiver em atraso
 }
 
 boot();

@@ -64,9 +64,9 @@ export function waveGridFromJSON(json) {
 }
 
 /** Carrega a grelha de ondas; null se não existir ou tiver mais de 30 horas. */
-export async function loadWaveGrid(url = './data/meteo/waves.json', now = Date.now()) {
+export async function loadWaveGrid(url = './data/meteo/waves.json', now = Date.now(), version = null) {
   try {
-    const json = await fetchJSON(`${url}?t=${Math.floor(now / 600e3)}`, { source: 'NOAA GFS-Wave', timeoutMs: 25000 });
+    const json = await fetchJSON(`${url}?${version ? `v=${encodeURIComponent(version)}` : `t=${Math.floor(now / 600e3)}`}`, { source: 'NOAA GFS-Wave', timeoutMs: 25000 });
     if (now - Date.parse(json.valid) > 30 * 3600e3) return null;
     return waveGridFromJSON(json);
   } catch {

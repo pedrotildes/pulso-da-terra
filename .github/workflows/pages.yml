@@ -1,5 +1,5 @@
 # Publica o Pulso da Terra no GitHub Pages.
-# Corre a cada envio para «main», 4 vezes por dia (para atualizar o vento/pressão da NOAA)
+# Corre a cada envio para «main», de hora a hora (só publica se a NOAA tiver dados mais recentes do que o site)
 # e quando se carrega em «Run workflow» no separador Actions.
 name: Publicar no GitHub Pages
 
@@ -7,8 +7,9 @@ on:
   push:
     branches: [main]
   schedule:
-    # O GFS corre às 00, 06, 12 e 18 UTC e fica disponível cerca de 4–5 h depois.
-    - cron: '15 5,11,17,23 * * *'
+    # O GFS corre às 00, 06, 12 e 18 UTC e fica disponível cerca de 4–5 h depois. O GitHub atrasa ou salta muitas das
+    # tarefas agendadas: com uma tentativa por hora não se perde nenhuma corrida.
+    - cron: '37 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -21,7 +22,26 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  novidade:
+    runs-on: ubuntu-latest
+    outputs:
+      publicar: ${{ steps.ver.outputs.publicar }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Há dados novos da NOAA?
+        id: ver
+        # Um envio ou «Run workflow» publica sempre; se a verificação falhar, publica-se na mesma.
+        run: |
+          R="publicar=sim"
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            R=$(python3 tools/gfs_run.py --publicado https://pedrotildes.github.io/pulso-da-terra/data/meteo/previsao/index.json) || R="publicar=sim"
+          fi
+          echo "$R" | tee -a "$GITHUB_OUTPUT"
+
   build:
+    needs: novidade
+    if: needs.novidade.outputs.publicar == 'sim'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

@@ -54,6 +54,7 @@ Cloudflare Pages…). Não há chaves de API nem servidor próprio.
 | **Histórias guiadas** — 6 percursos para a aula: Anel de Fogo, Açores, ciclones, queimadas em África, o tempo em Portugal, ondas da Nazaré | `js/stories.js`, `js/ui/story.js` |
 | **Links partilháveis** — o endereço guarda a vista, as camadas, o evento aberto ou o passo da história («🔗 Copiar link») | `js/ui/share.js` |
 | **Alertas 🔔** — assinala no mapa e avisa, com a app aberta, dos fenómenos significativos dos últimos 7 dias (sismos M ≥ 6, ciclones com força de furacão, grandes tempestades extratropicais, tempestades previstas para Portugal, alertas laranja e vermelhos do GDACS); guarda no aparelho o que já foi visto | `js/lib/alerts.js`, `js/ui/alerts.js` |
+| **Atualização automática** — com a app aberta, cada fonte é procurada ao seu ritmo: sismos de 5 em 5 min, NOAA e radar de 10 em 10, fenómenos e satélites de meia em meia hora, ar de hora a hora, calor e frio de 3 em 3 h, temperatura do mar de 6 em 6 h. Só descarrega o que for novo, não muda a vista e espera se houver uma animação, captura ou exportação a decorrer. Escondida, não pede nada; ao voltar, recupera | `js/lib/refresher.js`, fim de `js/main.js` |
 | **Tempestades extratropicais** — o GFS da NOAA é percorrido à procura das grandes depressões das latitudes médias (análises dos últimos 10 dias e previsão a 3 dias); conta vento ≥ 119 km/h, rajadas ≥ 110 km/h em terra habitada ou ≥ 90 km/h em Portugal | `tools/storms.py`, `js/data/etstorms.js` |
 | **Hoje no planeta** — resumo das últimas 24 h com curiosidade do dia; copia o texto ou descarrega imagem 1080×1350 | `js/ui/today.js` |
 
@@ -160,8 +161,9 @@ python3 tools/build_static_data.py all
 ## Antes de pôr online
 
 - **Publicação:** a GitHub Action `.github/workflows/pages.yml` corre os testes, descarrega os dados da NOAA e publica
-  o site a cada envio para `main` e 4 vezes por dia. O GitHub desliga as tarefas agendadas de repositórios públicos sem
-  atividade durante 60 dias — se o vento deixar de atualizar, basta fazer um envio ou reativar a Action no separador Actions.
+  o site a cada envio para `main`. De hora a hora pergunta à NOAA (`tools/gfs_run.py`) se há uma previsão mais recente do que
+  a do site e, se houver, volta a publicar; assim não faz mal que o GitHub atrase ou salte algumas tentativas.
+  O GitHub desliga as tarefas agendadas de repositórios públicos sem atividade durante 60 dias — se o vento deixar de atualizar, basta fazer um envio ou reativar a Action no separador Actions.
 - **Radar RainViewer:** gratuito só para uso pessoal e educativo, com o crédito «Weather data by RainViewer». Recusa pedidos
   feitos a partir de `localhost` (só funciona no site publicado) e limita a ~500 imagens por minuto por rede.
 - **Licença da Open-Meteo:** a API gratuita é só para uso não comercial. Calor e frio, qualidade do ar, ondulação,

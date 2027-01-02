@@ -47,27 +47,66 @@ export class RasterLoop {
     Object.assign(this, { map, prefix, loadFrames, attribution, interval, opacity, onFrame, maxzoom, minzoom, refreshMs, before });
     this.ids = [];
     this.times = [];
+    this.pending = []; // imagens novas a descarregar, ainda fora da animação
     this.timer = null;
     this.starting = false;
     this.loadedAt = 0;
   }
 
-  async load() {
+  addFrame(f) {
+    const id = `${this.prefix}-${f.time}`;
+    this.map.addSource(id, { type: 'raster', tiles: [f.tiles], tileSize: f.tileSize ?? 256, maxzoom: this.maxzoom, attribution: this.attribution });
+    this.map.addLayer({ id, type: 'raster', source: id, minzoom: this.minzoom, paint: { 'raster-opacity': 0, 'raster-opacity-transition': { duration: 250 }, 'raster-fade-duration': 0 } }, this.before);
+    return id;
+  }
+
+  removeFrame(id) {
+    if (this.map.getLayer(id)) this.map.removeLayer(id);
+    if (this.map.getSource(id)) this.map.removeSource(id);
+  }
+
+  /** Junta só as imagens que ainda não tem e tira as que saíram da lista; as outras ficam como estão. */
+  async load({ waitMs = 0 } = {}) {
     const frames = await this.loadFrames();
-    this.clear();
-    frames.forEach((f, k) => {
-      const id = `${this.prefix}-${k}`;
-      this.map.addSource(id, { type: 'raster', tiles: [f.tiles], tileSize: f.tileSize ?? 256, maxzoom: this.maxzoom, attribution: k === 0 ? this.attribution : undefined });
-      this.map.addLayer({ id, type: 'raster', source: id, minzoom: this.minzoom, paint: { 'raster-opacity': 0, 'raster-opacity-transition': { duration: 250 }, 'raster-fade-duration': 0 } }, this.before);
-      this.ids.push(id);
-    });
+    const have = new Map(this.times.map((t, k) => [t, this.ids[k]]));
+    const added = frames.filter((f) => !have.has(f.time));
+    this.pending = added.map((f) => { const id = this.addFrame(f); have.set(f.time, id); return id; });
+    // com a animação a correr, as novas só entram depois de descarregadas (ou ao fim de waitMs)
+    for (let t = 0; t < waitMs && this.wanted && this.pending.some((id) => !this.map.isSourceLoaded(id)); t += 250) await new Promise((r) => setTimeout(r, 250));
+    const shown = this.times[this.i], keep = new Set(frames.map((f) => f.time));
+    this.ids.filter((id, k) => !keep.has(this.times[k])).forEach((id) => this.removeFrame(id));
     this.times = frames.map((f) => f.time);
+    this.ids = this.times.map((t) => have.get(t));
+    this.pending = [];
+    this.i = Math.max(0, this.times.indexOf(shown));
     this.loadedAt = Date.now();
+    return added.length;
+  }
+
+  /** Procura imagens novas sem parar a animação. Devolve false se a fonte falhou (ficam as que já havia). */
+  async refresh() {
+    if (!this.timer || this.starting || this.refreshing || Date.now() - this.loadedAt < this.refreshMs) return true;
+    this.refreshing = true;
+    try {
+      const n = await this.load({ waitMs: 10e3 });
+      this.setVisible(!!this.timer);
+      if (n && this.timer) this.show(this.i);
+      return true;
+    } catch (e) {
+      console.warn(e);
+      return false;
+    } finally {
+      this.refreshing = false;
+    }
   }
 
   async start() {
     this.wanted = true;
     if (this.timer || this.starting) return;
+    if (this.refreshing) { // desligada e ligada a meio de uma procura: espera que acabe
+      while (this.refreshing) await new Promise((r) => setTimeout(r, 100));
+      return this.wanted ? this.start() : undefined;
+    }
     this.starting = true;
     try {
       if (!this.ids.length || Date.now() - this.loadedAt > this.refreshMs) await this.load();
@@ -97,7 +136,7 @@ export class RasterLoop {
 
   /** Escondidas, as imagens deixam mesmo de descarregar (com opacidade 0 continuavam, e atrasavam as outras camadas). */
   setVisible(on) {
-    this.ids.forEach((id) => this.map.getLayer(id) && this.map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'));
+    [...this.ids, ...this.pending].forEach((id) => this.map.getLayer(id) && this.map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'));
   }
 
   stop() {
@@ -105,13 +144,5 @@ export class RasterLoop {
     clearInterval(this.timer);
     this.timer = null;
     this.setVisible(false);
-  }
-
-  clear() {
-    for (const id of this.ids) {
-      if (this.map.getLayer(id)) this.map.removeLayer(id);
-      if (this.map.getSource(id)) this.map.removeSource(id);
-    }
-    this.ids = [];
   }
 }
